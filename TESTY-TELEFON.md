@@ -1,9 +1,9 @@
-# ALTER 0.4.0 — testy wymagające fizycznego telefonu
+# ALTER 1.0.0-rc.1 — testy wymagające fizycznego telefonu
 
 Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz ✓ / ✗ i opisz, co widzisz.
 
 ## A. Instalacja i bezpieczeństwo
-1. Instalacja ALTER-AI-0.4.0.apk **na wersję 0.3.0** (aktualizacja, ten sam podpis) — dane, PIN i skan zostają.
+1. Instalacja ALTER-AI-1.0.0-rc.1.apk **na wersję 0.4.0** (ten sam podpis) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje schemat 2 i historię migracji.
 2. Blokada po 15 min w tle, odblokowanie PIN-em.
 3. Agent → Uprawnienia → zmiana złym PIN-em = odrzucona; dobrym = zapisana.
 
@@ -46,3 +46,13 @@ Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz 
 29. „ALTER widzi ekran” (usługa dostępności) + pytanie „co mam tu odpisać?”.
 30. Przypomnienie „za 2 minuty” przychodzi przy zablokowanym ekranie.
 31. Rozmowa bez rąk + „stop”.
+
+## H. Nowe w 1.0
+32. **Skaner na sobie (T08)**: pełny skan w dobrym świetle — oczekiwane ≥ 8/10 min i mowa; potem „Popraw wybrane elementy” dla brakujących.
+33. Skaner: zasłoń twarz / ciemny pokój / twarz z boku kadru — skaner podpowiada (światło, ustawienie), nie zapisuje złych danych.
+34. Synchronizacja ust (T13): ocena wzrokowa w Rozmowie — głoski A/O/E/M.
+35. Instancje: dwie rozmowy w różnych językach naraz, tłumaczenie PL, „Wyślij przez WhatsApp”.
+36. Zdrowie: zdjęcie posiłku aparatem (z kluczem Gemini), przypomnienie o badaniu na ekranie blokady.
+37. Biznes: przypomnienie zobowiązania projektu na ekranie blokady.
+38. Motyw jasny/ciemny, płynność tła, bateria po 30 min.
+39. Aktualizacje: „Zapisz kopię sprzed aktualizacji do pliku” → plik w telefonie.

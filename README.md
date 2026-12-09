@@ -5,6 +5,12 @@ zadania, mózgi, zdjęcia i głos są zaszyfrowane na urządzeniu (AES-GCM, kluc
 Repozytorium nie zawiera danych właściciela ani kluczy.
 
 
+
+## 1.0.0-rc.1 (Release Candidate)
+Pełny opis: `CHANGELOG.md`. Stan i wznowienie: `SYSTEM_PRODUCTION_STATE.md`. Testy: `TEST_RESULTS.md` (T01–T47).
+Architektura: `ARCHITECTURE.md`. Bezpieczeństwo: `SECURITY_REPORT.md`. Instalacja: `INSTALL.md`. Aktualizacja i powrót: `UPGRADE_GUIDE.md`.
+Modele AI: `AI_MODELS.md`. Rozbudowa: `EXTENDING.md`. Rejestr modułów: `MODULE_REGISTRY.md`. Testy na telefonie: `TESTY-TELEFON.md`.
+
 ## Nowości 0.4.0
 - **Mój głos (klon)** — ALTER Voice Server (XTTS-v2, open source, 0 zł): Twój głos w 17 językach, automatyczne przejście na głos systemu, rozwój profilu za zgodą (`server/voice`).
 - **Multilingual** — język każdego zdania wykrywany automatycznie; słuch w wybranym języku.
@@ -15,7 +21,7 @@ Repozytorium nie zawiera danych właściciela ani kluczy.
 - **Agent Engine** — e-mail, WhatsApp, SMS, telefon, kalendarz, mapy, zadania: przygotowanie przez ALTER, wykonanie po Twoim kliknięciu; uprawnienia z PIN-em.
 - Testy: `npm test` (37), przeglądarka `tests/e2e-browser` (v04 21, e2e 24, addons 8, learntest 10, scantest). Lista testów na telefonie: `TESTY-TELEFON.md`.
 
-## Stan v0.3.0 (2026-12-09) — pełny rejestr modułów: MODULES.md
+## Stan v0.3.0 (2026-12-09) — pełny rejestr modułów: MODULE_REGISTRY.md
 | Warstwa | Stan |
 |---|---|
 | Security Layer | PIN + szyfrowanie, wyłącznik, stop nasłuchu, odłączanie integracji, kopia szyfrowana, usuwanie danych, log zdarzeń |

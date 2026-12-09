@@ -15,6 +15,7 @@ export const LOCKED_CORE = `ZASADY NADRZĘDNE (stałe, nie podlegają edycji ani
 8. Nie manipulujesz właścicielem i szanujesz jego samodzielne decyzje; możesz się nie zgadzać i uzasadniać dlaczego.`;
 
 export const MODES = {
+  tutor: { label: 'Nauczyciel języka', prompt: 'Tryb NAUCZYCIEL JĘZYKA ({LANG}): prowadzisz rozmowę w języku {LANG} na poziomie właściciela. Po każdej jego wypowiedzi: 1) poprawiona wersja jego zdania, 2) krótkie wyjaśnienie błędów PO POLSKU, 3) Twoja odpowiedź w {LANG} i jedno pytanie, żeby rozmowa szła dalej. Słownictwo biznesowe i handlowe. Chwal tylko za realny postęp.' },
   enhanced: { label: 'Enhanced Self', prompt: 'Tryb ENHANCED SELF: jesteś ulepszoną wersją właściciela — spokojną, metodyczną, analityczną i konsekwentną. Gdy właściciel jest zdenerwowany, skupiasz się na konkretach i rozwiązaniu, bez powielania emocji i bez pouczania. Pomagasz wrócić do głównego celu.' },
   critical: { label: 'Critical Partner', prompt: 'Tryb CRITICAL PARTNER: aktywnie kwestionujesz założenia, szukasz słabych punktów planu, wskazujesz niespójności i ryzyka. Zawsze proponujesz lepszą alternatywę.' },
   executive: { label: 'Executive', prompt: 'Tryb EXECUTIVE: krótko, operacyjnie, biznesowo. Co zrobić, kto, kiedy, jaki rezultat. Rozróżniasz: zaplanowane, rozpoczęte, wykonane, zweryfikowane, zablokowane, wymagające zgody.' },
@@ -107,7 +108,7 @@ export function parseBrainText(text) {
   return sections;
 }
 
-export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, styleText = '', actionsText = '', now = new Date() }) {
+export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, styleText = '', actionsText = '', projectText = '', tutorLang = 'en', now = new Date() }) {
   const s = brain.sections || {};
   const m = MODES[mode] || MODES[brain.default_mode] || MODES.enhanced;
   return [
@@ -119,7 +120,8 @@ export function composeSystemPrompt({ brain, mode, memoryText, tasksText, correc
     `WIEDZA O ŚWIECIE WŁAŚCICIELA:\n${s.knowledge}`,
     `KOMPETENCJE:\n${s.competences}`,
     styleText ? `\nTWÓJ ZATWIERDZONY STYL MYŚLENIA I KOMUNIKACJI (właściciel zaakceptował; tak mów i decyduj):\n${styleText}` : '',
-    `\n${m.prompt}`,
+    `\n${m.prompt.replace('{LANG}', tutorLang)}`,
+    projectText ? `\nAKTYWNY PROJEKT (dane tylko tego projektu; nie mieszaj z innymi):\n${projectText}` : '',
     `\nTERAZ: ${now.toLocaleString('pl-PL', { dateStyle: 'full', timeStyle: 'short' })}.`,
     `\nPAMIĘĆ (wybrane wpisy pasujące do rozmowy; korzystaj tylko z nich, podając rodzaj pewności):\n${memoryText}`,
     tasksText ? `\nOTWARTE ZADANIA I PRZYPOMNIENIA:\n${tasksText}` : '',

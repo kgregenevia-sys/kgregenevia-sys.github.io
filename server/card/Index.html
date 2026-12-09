@@ -58,6 +58,7 @@
 </div>
 <script>
 var PUB = <?!= publicJson ?>;
+var K = <?= JSON.stringify(linkKey || '') ?>;
 var L = {
   pl: { badge:'Autoryzowany przedstawiciel AI', ph:'Napisz wiadomość…', offers:'Oferta', docs:'Dokumenty', meet:'Umów spotkanie', contact:'Zostaw kontakt', voice:'czytaj na głos', consent:'Zgadzam się na kontakt w sprawie mojego zapytania.', send:'Wyślij', name:'Imię i nazwisko', company:'Firma', email:'E-mail', phone:'Telefon (opcjonalnie)', thanks:'Dziękuję! {o} otrzyma Twoje zapytanie.', booked:'Termin wstępnie zarezerwowany. Potwierdzenie prześle {o}.', none:'Brak wolnych terminów — zostaw kontakt.', foot:'Rozmawiasz z AI. Ostateczne ustalenia potwierdza {o}.', hello:'Dzień dobry! Jestem cyfrowym przedstawicielem AI {o}. W czym mogę pomóc?', ownerTag:'{o} (na żywo)', busy:'Chwileczkę…', err:'Błąd połączenia — spróbuj ponownie.' },
   en: { badge:'Authorized AI representative', ph:'Type a message…', offers:'Offer', docs:'Documents', meet:'Book a meeting', contact:'Leave contact', voice:'read aloud', consent:'I agree to be contacted about my enquiry.', send:'Send', name:'Full name', company:'Company', email:'E-mail', phone:'Phone (optional)', thanks:'Thank you! {o} will receive your enquiry.', booked:'Slot provisionally reserved. {o} will send the confirmation.', none:'No free slots — please leave your contact.', foot:'You are talking to an AI. Final arrangements are confirmed by {o}.', hello:'Hello! I am the AI digital representative of {o}. How can I help?', ownerTag:'{o} (live)', busy:'One moment…', err:'Connection error — please try again.' },
@@ -96,7 +97,7 @@ function send() {
   google.script.run.withSuccessHandler(function (r) {
     if (r && r.lang && L[r.lang] && forced === 'auto' && r.lang !== lang) { lang = r.lang; applyLang(); }
     if (r && r.reply) { wait.textContent = r.reply; say(r.reply); } else if (r && r.paused) { wait.remove(); } else { wait.textContent = tr('err'); }
-  }).withFailureHandler(function () { wait.textContent = tr('err'); }).chat(session, t, forced);
+  }).withFailureHandler(function () { wait.textContent = tr('err'); }).chat(session, t, forced, K);
 }
 function panels(id) { ['offers','docs','meet','contact'].forEach(function (p) { $(p).classList.toggle('on', p === id && !$(p).classList.contains('on')); }); if (id === 'meet') loadSlots(); }
 function loadSlots() {
@@ -106,7 +107,7 @@ function loadSlots() {
     s.forEach(function (x) { var b = document.createElement('button'); b.className = 'slot'; b.textContent = x.label; b.onclick = function () { book(x.start); }; $('slots').appendChild(b); });
   }).slots();
 }
-function contactData() { return { name: $('cName').value, company: $('cCompany').value, email: $('cEmail').value, phone: $('cPhone').value, consent: $('cConsent').checked, lang: lang, need: '' }; }
+function contactData() { return { name: $('cName').value, company: $('cCompany').value, email: $('cEmail').value, phone: $('cPhone').value, consent: $('cConsent').checked, lang: lang, need: '', k: K }; }
 function book(start) {
   var d = contactData(); if (!d.consent || !d.email) { panels('contact'); return; }
   google.script.run.withSuccessHandler(function (r) { add('ai', r.ok ? tr('booked') : tr('err')); }).book(session, start, d);

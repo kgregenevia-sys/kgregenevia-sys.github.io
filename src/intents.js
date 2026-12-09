@@ -171,6 +171,18 @@ export function detectIntent(input, now = new Date()) {
     return { type: 'remind', content: content || rest, when: when?.date ?? null, phrase: when?.phrase ?? null };
   }
 
+  m = raw.match(/^(?:proszę |prosze )?(?:usuń|usun|zapomnij|skasuj)(?: (?:tę|te|tą|ta|ten|tę informację|te informacje|informację|informacje|wpis|o tym|o))*(?:[:,]?\s+|\s*$)(.*)$/i);
+  if (m && /^(usuń|usun|zapomnij|skasuj)/i.test(raw) && !/^(usuń|usun|skasuj) zadanie/i.test(raw)) return { type: 'forget', query: clean(m[1] || '') };
+
+  m = raw.match(/^(?:zmień|zmien|popraw|aktualizuj)(?: moje| mój| moją| moja)?(?: wcześniejsze| wczesniejsze| poprzednie| stare)?(?: polecenie| ustalenie| instrukcję| instrukcje| zdanie| wpis)?[:,]?\s+(?:na\s+|że\s+|ze\s+)?(.+)$/i);
+  if (m && /^(zmień|zmien|popraw|aktualizuj) (moje|mój|moją|moja|wcześniejsze|wczesniejsze|poprzednie|stare|polecenie|ustalenie|instrukcj)/i.test(raw)) return { type: 'change', content: clean(m[1]), category: guessCategory(m[1]) };
+
+  m = t.match(/^dlaczego (?:podjęliśmy|podjelismy|zdecydowaliśmy|zdecydowalismy|wybraliśmy|wybralismy|ustaliliśmy|ustalilismy|postanowiliśmy|postanowilismy)(?: (?:tę|te|tą|ta) decyzję| decyzję| decyzje)?(?: (?:w sprawie|o|odnośnie|odnosnie|na temat|że|ze))?\s*(.*?)\??$/);
+  if (m) return { type: 'why', query: clean(m[1] || '') };
+
+  m = raw.match(/^(?:naucz się|naucz sie)(?: tego| tej rzeczy| ode mnie)?[:,]?\s+(.+)$/is);
+  if (m) return { type: 'learn', content: clean(m[1]), category: guessCategory(m[1]) };
+
   m = raw.match(/^(?:dodaj zadanie|nowe zadanie|zadanie)[:,]?\s+(.+)$/i);
   if (m) {
     const when = parseWhen(m[1], now);

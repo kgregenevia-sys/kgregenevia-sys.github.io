@@ -56,7 +56,10 @@ function doGet(e) {
     return a.evaluate().setTitle('ALTER — przejęcie rozmowy');
   }
   var pkg = pkg_();
+  var lk = linkState_(pkg, p.k);
+  if (!lk.ok) return HtmlService.createHtmlOutput('<meta name="viewport" content="width=device-width"><div style="font-family:system-ui;padding:24px">Ten link wygasł lub został unieważniony. / This link has expired or was revoked.</div>');
   var t = HtmlService.createTemplateFromFile('Index');
+  t.linkKey = p.k || '';
   t.publicJson = JSON.stringify(publicView_(pkg)); // tylko to, co i tak jest publiczne
   return t.evaluate().setTitle(pkg.owner.name + ' — przedstawiciel AI').addMetaTag('viewport', 'width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
@@ -74,6 +77,16 @@ function pkg_() {
   if (p.schema !== 'alter-card/1') throw new Error('Pakiet ma zły format — wyeksportuj go ponownie z aplikacji ALTER.');
   CacheService.getScriptCache().put('pkg', JSON.stringify(p), 600);
   return p;
+}
+/** Linki z terminem ważności i unieważnieniem (zarządzane w aplikacji ALTER, zapisane w pakiecie). */
+function linkState_(pkg, k) {
+  var links = pkg.links || [];
+  if (!links.length) return { ok: true, open: true };
+  var l = links.filter(function (x) { return x.id === k; })[0];
+  if (!l) return { ok: false, reason: 'unknown' };
+  if (l.revoked) return { ok: false, reason: 'revoked' };
+  if (l.expires_at && new Date(l.expires_at).getTime() < Date.now()) return { ok: false, reason: 'expired' };
+  return { ok: true, id: l.id };
 }
 function prop_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
 function adminOk_(tok) { var a = prop_('ADMIN_TOKEN'); return a && a.length >= 16 && tok === a; }
@@ -134,7 +147,8 @@ function gemini_(system, contents, maxTokens) {
 function log_(session, role, text, lang) { sheet_('Rozmowy', ['czas', 'sesja', 'kto', 'język', 'treść']).appendRow([new Date(), session, role, lang, String(text).slice(0, 4000)]); }
 
 // ---------------- API dla strony (google.script.run) ----------------
-function chat(session, text, langHint) {
+function chat(session, text, langHint, k) {
+  if (!linkState_(pkg_(), k).ok) return { error: 'link' };
   session = String(session || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
   text = String(text || '').trim().slice(0, MAX_MSG);
   if (!session || !text) return { error: 'empty' };
@@ -160,8 +174,9 @@ function chat(session, text, langHint) {
 }
 
 /** Zostawienie kontaktu — tylko ze zgodą rozmówcy. Raport po polsku do właściciela. */
-function lead(session, data) {
+function lead(session, data, k) {
   data = data || {};
+  if (!linkState_(pkg_(), k || data.k).ok) return { error: 'link' };
   if (data.consent !== true) return { error: 'consent' };
   var email = String(data.email || '').trim().slice(0, 120);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'email' };
@@ -204,14 +219,15 @@ function slots() {
 function tz_(x) { return Utilities.formatDate(x, 'Europe/Warsaw', 'Z'); }
 
 /** Wstępna rezerwacja: wydarzenie DO POTWIERDZENIA, bez zaproszeń. Właściciel potwierdza sam. */
-function book(session, startIso, data) {
+function book(session, startIso, data, k) {
   data = data || {};
+  if (!linkState_(pkg_(), k || data.k).ok) return { error: 'link' };
   if (data.consent !== true) return { error: 'consent' };
   var pkg = pkg_(), start = new Date(startIso); if (isNaN(start.getTime())) return { error: 'date' };
   var end = new Date(start.getTime() + (pkg.booking.minutes || 30) * 60000), cal = CalendarApp.getDefaultCalendar();
   if (cal.getEvents(start, end).length) return { error: 'busy' };
   var ev = cal.createEvent('[DO POTWIERDZENIA] ALTER: ' + (data.company || data.name || 'nowy kontakt'), start, end, { description: 'Rezerwacja z wizytówki AI (bez zaproszeń).\nKontakt: ' + (data.name || '') + ', ' + (data.email || '') + ', ' + (data.phone || '') + '\nSesja: ' + session + '\n\n' + transcript_(session) });
-  lead(session, data);
+  lead(session, data, k || data.k);
   return { ok: true, id: ev.getId() };
 }
 

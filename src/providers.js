@@ -6,6 +6,7 @@ export const PROVIDERS = {
   gemini: { label: 'Google Gemini', keyUrl: 'https://aistudio.google.com/apikey', base: 'https://generativelanguage.googleapis.com' },
   openai: { label: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys', base: 'https://api.openai.com' },
   anthropic: { label: 'Anthropic Claude', keyUrl: 'https://console.anthropic.com/settings/keys', base: 'https://api.anthropic.com' },
+  local: { label: 'Model lokalny (Ollama / LM Studio)', keyUrl: 'https://ollama.com/download', base: 'http://127.0.0.1:11434', local: true },
 };
 
 // Bazowe adresy można nadpisać (testy z serwerem atrapą).
@@ -58,10 +59,10 @@ export async function streamChat({ provider, model, key, system, messages, maxTo
           generationConfig: { maxOutputTokens: maxTokens, temperature },
         }),
       });
-    } else if (provider === 'openai') {
-      res = await fetch(`${base('openai')}/v1/chat/completions`, {
+    } else if (provider === 'openai' || provider === 'local') {
+      res = await fetch(`${base(provider)}/v1/chat/completions`, {
         method: 'POST', signal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        headers: { 'content-type': 'application/json', ...(key && key !== 'none' ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, max_completion_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...messages] }),
       });
     } else if (provider === 'anthropic') {
@@ -86,7 +87,7 @@ export async function streamChat({ provider, model, key, system, messages, maxTo
       delta = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
       if (j.usageMetadata) { usage.input = j.usageMetadata.promptTokenCount || usage.input; usage.output = j.usageMetadata.candidatesTokenCount || usage.output; }
       if (j.error) throw new ProviderError(provider, j.error.code || 500, j.error.message);
-    } else if (provider === 'openai') {
+    } else if (provider === 'openai' || provider === 'local') {
       delta = j.choices?.[0]?.delta?.content || '';
       if (j.usage) { usage.input = j.usage.prompt_tokens || 0; usage.output = j.usage.completion_tokens || 0; }
     } else if (provider === 'anthropic') {
@@ -107,6 +108,12 @@ export async function listModels(provider, key) {
     if (!r.ok) throw new ProviderError(provider, r.status, await r.text());
     const j = await r.json();
     return (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''));
+  }
+  if (provider === 'local') {
+    const b = /^https?:\/\//.test(key || '') ? key.replace(/\/$/, '') : base('local');
+    const r = await fetch(`${b}/v1/models`);
+    if (!r.ok) throw new ProviderError(provider, r.status, await r.text());
+    return ((await r.json()).data || []).map((m) => m.id);
   }
   if (provider === 'openai') {
     const r = await fetch(`${base('openai')}/v1/models`, { headers: { authorization: `Bearer ${key}` } });
@@ -132,6 +139,7 @@ export function pickModels(provider, ids) {
   if (provider === 'gemini') return { economy: pref(/flash(?!-lite)/) || pref(/flash/), advanced: pref(/pro/) || pref(/flash/) };
   if (provider === 'openai') return { economy: pref(/mini/) || clean[0], advanced: pref(/^gpt-\d(\.\d)?$/) || pref(/^gpt/) || clean[0] };
   if (provider === 'anthropic') return { economy: pref(/haiku/) || pref(/sonnet/), advanced: pref(/sonnet/) || pref(/opus/) };
+  if (provider === 'local') return { economy: ids[0], advanced: ids[0] };
   return { economy: clean[0], advanced: clean[0] };
 }
 
@@ -141,6 +149,7 @@ export const DEFAULT_PRICES = {
   gemini: { input: 0, output: 0, note: 'darmowa pula Google AI Studio (limity dzienne)' },
   openai: { input: 0.15, output: 0.6, note: 'szacunek dla modeli „mini” — sprawdź cennik OpenAI' },
   anthropic: { input: 1, output: 5, note: 'szacunek dla Haiku — sprawdź cennik Anthropic' },
+  local: { input: 0, output: 0, note: 'model na Twoim komputerze — bez opłat za tokeny' },
 };
 
 export function estimateCost(provider, usage, prices = DEFAULT_PRICES) {

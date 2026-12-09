@@ -154,3 +154,17 @@ test('M15: mózg biznesowy serwera = mózg biznesowy aplikacji (ta sama treść 
   const { businessPrompt } = await import('../src/card.js');
   assert.equal(fromServer, businessPrompt(PKG));
 });
+
+test('M15: linki — nieznany, wygasły i unieważniony odrzucone; ważny działa', () => {
+  const e = env({ modelReply: () => 'Hello, I am the AI digital representative.' });
+  const pkg = JSON.parse(e.sheets.get('Pakiet')[0][0]);
+  pkg.links = [{ id: 'ok1', expires_at: new Date(Date.now() + 86400000).toISOString(), revoked: false }, { id: 'old', expires_at: '2020-01-01T00:00:00Z', revoked: false }, { id: 'rev', expires_at: null, revoked: true }];
+  e.sheets.get('Pakiet')[0][0] = JSON.stringify(pkg); e.cache.clear();
+  assert.match(e.ctx.doGet({ parameter: { k: 'zly' } }).getContent(), /wygasł lub został unieważniony/);
+  assert.match(e.ctx.doGet({ parameter: { k: 'old' } }).getContent(), /wygasł/);
+  assert.match(e.ctx.doGet({ parameter: { k: 'rev' } }).getContent(), /unieważniony/);
+  assert.doesNotMatch(e.ctx.doGet({ parameter: { k: 'ok1' } }).getContent(), /wygasł/);
+  assert.equal(e.ctx.chat('x1', 'Hello please help me', 'auto', 'rev').error, 'link');
+  assert.ok(e.ctx.chat('x1', 'Hello please help me', 'auto', 'ok1').reply);
+  assert.equal(e.ctx.lead('x1', { email: 'a@b.co', consent: true, k: 'old' }).error, 'link');
+});

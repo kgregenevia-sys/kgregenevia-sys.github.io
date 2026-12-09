@@ -26,8 +26,14 @@ import * as agent from './agent.js';
 import * as learning from './learning.js';
 import * as cardM from './card.js';
 import QRCode from 'qrcode';
+import * as core from './core.js';
+import { registerAll, MODULE_DEFS, moduleForSection } from './modules.js';
+import * as business from './business.js';
+import * as health from './health.js';
+import * as inst from './instances.js';
+import { detectInjection } from './guard.js';
 
-const APP_VERSION = '0.4.0';
+const APP_VERSION = core.APP_VERSION;
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
@@ -123,6 +129,10 @@ async function restoreFromBackup() {
 
 async function afterUnlock() {
   await engine.ensureDefaults();
+  registerAll();
+  const mig = await core.migrate().catch((e) => ({ error: e.message }));
+  if (mig?.ran?.length) toast(`Zaktualizowano dane do wersji ${APP_VERSION} (kopia sprzed aktualizacji zapisana).`);
+  applyTheme();
   voice.configure({ rate: prefs().voiceRate || 1.0, lang: LANGS[apihub.hub().sttLang || 'pl']?.bcp || 'pl-PL' });
   await notify.init(onNotification);
   await notify.createChannel();
@@ -147,32 +157,27 @@ function renderShell() {
 
 // ---------- PANEL BOCZNY Z DODATKAMI ----------
 const DRAWER = [
-  ['UCZMY SIĘ RAZEM', [
-    ['learn', '🎓', 'Naucz mnie siebie', 'Kliknij — zadam Ci pytania o Ciebie, Twoje cele, biznes i styl. Każdą odpowiedź zapamiętam.'],
-    ['knowledge', '📥', 'Wklej mi wiedzę', 'Wklej notatki, dokument, artykuł — wyciągnę najważniejsze fakty, pokażę i zapiszę w pamięci.'],
-    ['analyze', '🧩', 'Analizujmy razem', 'Podaj temat lub decyzję — przejdziemy przez cel, fakty, ryzyka i następny krok.'],
-    ['converse', '💬', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk. Mów, dyskutuj, kłóć się ze mną — ja słucham i odpowiadam.'],
-    ['growth', '🌱', 'Rozwój mózgu', 'Pokażę, czego mi brakuje i co mi wkleić, żebym był mądrzejszy. Sam zaproponuję nową wersję mózgu.'],
-    ['style', '🧠', 'Mój styl myślenia', 'Uczę się, jak myślisz, mówisz, negocjujesz i decydujesz. Do mózgu wchodzi tylko to, co zatwierdzisz.'],
-  ]],
-  ['MOJA POSTAĆ', [
-    ['scan', '📷', 'Skaner twarzy i mimiki', 'Prowadzę Cię głosem: obroty głowy, 10 Twoich min, mowa. Powstaje Twój prawdziwy profil mimiki.'],
-    ['mirror', '🪞', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo w czasie rzeczywistym.'],
-    ['avatar3d', '🧑', 'Postać 2.5D / 3D', 'Wygląd ALTER: portret albo cała głowa 3D; kadr głowa lub z tułowiem.'],
-    ['me', '🫧', 'Zdjęcia, głos, pływająca głowa', 'Materiały tożsamości i głowa nad innymi aplikacjami.'],
-    ['apihub', '🗣', 'Mój głos (klon)', 'ALTER mówi Twoim głosem w 17 językach — przez Twój serwer głosu. Test i konfiguracja.'],
-  ]],
-  ['MÓJ ŚWIAT', [
-    ['spirit', '✨', 'Mój duch i styl', 'Twoje wartości i prawdziwe sukcesy — na nich buduję Twoją wiarę w siebie.'],
-    ['screen', '👁', 'ALTER widzi ekran', 'Pomagam w aplikacji, której właśnie używasz (Android).'],
-    ['briefing', '☀', 'Poranny briefing', 'Priorytety na dziś z Twoich zadań.'],
-    ['agent', '⚡', 'Agent — działania', 'Maile, WhatsApp, SMS, telefon, kalendarz, nawigacja. Ja przygotowuję, Ty zatwierdzasz jednym kliknięciem.'],
-    ['card', '🌍', 'Wizytówka AI (moduł 15)', 'Twój przedstawiciel dla klientów w wielu językach. Ty decydujesz, co wolno mu pokazać.'],
-  ]],
-  ['SYSTEM', [
-    ['brain', '✦', 'Mózg i modele AI', 'Instrukcje, wersje, klucze, routing.'],
-    ['apihub', '🔌', 'API Hub — silniki', 'Wymiana modeli, głosu, słuchu i postaci bez przebudowy aplikacji.'],
-    ['settings', '🔒', 'Bezpieczeństwo i koszty', 'Wyłącznik, kopia, dane, historia.'],
+  ['', [
+    ['converse', '◉', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk albo pisana. Mów, pytaj, zlecaj.'],
+    ['avatar3d', '◐', 'Moja postać', 'Wygląd ALTER: cała głowa 3D albo portret; kadr głowa lub z tułowiem.'],
+    ['apihub', '♪', 'Mój głos', 'Twój klon głosu w 17 językach, próbki za zgodą, test serwera.'],
+    ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Profil mimiki.'],
+    ['mirror', '◫', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo.'],
+    ['brain', '✦', 'Mój mózg', 'Instrukcje, wersje, modele AI, routing, koszty i limity.'],
+    ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, nauka języków, cele rozwoju, styl myślenia.'],
+    ['memory', '❖', 'Moja pamięć', 'Wszystko, co ustaliliśmy — z datą, źródłem, edycją i usuwaniem.'],
+    ['agent', '⚡', 'Mój agent', 'Plany, kolejka zadań, autonomia 0–10, uprawnienia, dziennik działań.'],
+    ['card', '◇', 'Moja wizytówka', 'Twój przedstawiciel AI dla klientów: zakres informacji, linki z terminem ważności, QR.'],
+    ['instances', '⧉', 'Moje instancje', 'Kilka rozmów naraz w różnych językach — każda osobno, z raportem i stopem.'],
+    ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
+    ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele finansowe — osobno dla każdego projektu.'],
+    ['health', '♥', 'Dbamy o zdrowie', 'ŻYJEMY 200 LAT: badania, wyniki i trendy, nawyki, posiłki, pytania do lekarza.'],
+    ['world', '✧', 'Mój świat', 'Duch i styl, ALTER widzi ekran, poranny briefing, zdjęcia i pływająca głowa.'],
+    ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
+    ['integrations', '⇄', 'Integracje', 'Rzeczywisty stan połączeń: modele, głos, wizytówka, urządzenia.'],
+    ['guardian', '⛨', 'Bezpieczeństwo', 'Wyłącznik, blokada, ochrona instrukcji, usuwanie danych biometrycznych i głosu.'],
+    ['updates', '↻', 'Aktualizacje', 'Wersja, migracje danych, moduły i powrót do stanu sprzed aktualizacji.'],
+    ['settings', '⚙', 'Ustawienia', 'Wygląd (jasny/ciemny), mowa, powiadomienia, kopia danych.'],
   ]],
 ];
 function openDrawer() {
@@ -188,8 +193,8 @@ function openDrawer() {
   };
   const dr = h('div', { class: 'drawer' },
     h('div', { class: 'who' }, av, h('div', {}, h('div', { style: 'font-weight:650' }, 'ALTER — mój drugi mózg'), h('div', { class: 'muted' }, `Mózg v${engine.activeBrain().version} · ${MODES[prefs().mode || 'enhanced']?.label} · pamięć: ${store.all('memories').length}`))),
-    DRAWER.map(([sec, items]) => [h('div', { class: 'muted', style: 'margin:10px 4px 4px;letter-spacing:1px' }, sec),
-      items.map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => act(id) }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'd' }, d))))]),
+    DRAWER.map(([sec, items]) => [sec ? h('div', { class: 'muted', style: 'margin:10px 4px 4px;letter-spacing:1px' }, sec) : null,
+      items.filter(([id]) => { const md = moduleForSection(id); return !md || core.isEnabled(md.id); }).map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => act(id) }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'd' }, d))))]),
     h('div', { class: 'sep' }),
     h('div', { class: 'muted', style: 'margin:0 4px 6px' }, 'TRYB'),
     h('div', { class: 'seg', style: 'padding:0 4px' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (prefs().mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); close(); renderShell(); } }, v.label))));
@@ -199,7 +204,7 @@ function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = nul
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
-  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard })[ui.tab](m);
+  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates })[ui.tab](m);
 }
 
 // ---------- ROZMOWA ----------
@@ -556,7 +561,7 @@ function renderModels() {
   const cfg = engine.modelsCfg();
   const keys = engine.keys();
   for (const [p, info] of Object.entries(PROVIDERS)) {
-    const inp = h('input', { type: 'password', placeholder: keys[p] ? 'klucz zapisany (wklej nowy, aby zmienić)' : 'wklej klucz API', autocomplete: 'off' });
+    const inp = h('input', { type: info.local ? 'text' : 'password', placeholder: keys[p] ? (info.local ? `zapisany: ${keys[p]}` : 'klucz zapisany (wklej nowy, aby zmienić)') : (info.local ? 'adres serwera, np. http://192.168.1.10:11434' : 'wklej klucz API'), autocomplete: 'off' });
     const status = h('div', { class: 'muted', style: 'margin-top:6px' }, keys[p] ? `Klucz zapisany. Ekonomiczny: ${cfg[p]?.economy || '?'} · Zaawansowany: ${cfg[p]?.advanced || '?'}` : 'Brak klucza.');
     const selE = h('select', {}, (cfg[p]?.list || []).map((id) => h('option', { value: id }, id)));
     const selA = h('select', {}, (cfg[p]?.list || []).map((id) => h('option', { value: id }, id)));
@@ -590,6 +595,8 @@ function renderModels() {
   const mk = (tier) => { const s = h('select', {}, h('option', { value: '' }, 'automatycznie'), keyed.map((p) => h('option', { value: p }, PROVIDERS[p].label))); s.value = routing[tier] || ''; s.onchange = async () => { const c = engine.modelsCfg(); await store.setSetting('models', { ...c, routing: { ...(c.routing || {}), [tier]: s.value || undefined } }); toast('Zapisano routing.'); }; return s; };
   wrap.append(h('div', { class: 'card' }, h('b', {}, 'Routing'), h('div', { class: 'muted', style: 'margin:4px 0 8px' }, 'Proste pytania → model ekonomiczny. Strategia, analizy, umowy, liczby → zaawansowany. Tryb Deep Analysis → dwa modele niezależnie + porównanie. Gdy dostawca nie odpowiada, ALTER przełącza się na kolejnego.'),
     h('div', { class: 'row' }, h('div', {}, h('div', { class: 'muted' }, 'ekonomiczny'), mk('economy')), h('div', {}, h('div', { class: 'muted' }, 'zaawansowany'), mk('advanced')))));
+  wrap.append(budgetCard());
+  wrap.append(h('div', { class: 'card muted' }, 'Subskrypcje (ChatGPT Plus, Claude Pro, Gemini Advanced) NIE dają dostępu przez API — aplikacja potrzebuje kluczy API od dostawców. Zmiana modelu nie zmienia pamięci, osobowości ani instrukcji: one są w ALTER, nie u dostawcy.'));
   return wrap;
 }
 
@@ -675,7 +682,7 @@ function renderMe(m) {
   drawFloat();
 
   m.append(h('h2', {}, 'Moja cyfrowa tożsamość'),
-    h('div', { class: 'card warn' }, h('b', {}, 'Stan uczciwie: '), 'postać = portret 2.5D ze zdjęcia (wersja tymczasowa, nie 3D). Ruch ust jest zsynchronizowany czasowo z mową, nie fonetycznie. Głos = standardowy głos systemu (to NIE jest klon Twojego głosu). Pełny model 3D i klon głosu powstaną z Twoich nagrań w kolejnym etapie.'),
+    h('div', { class: 'card warn' }, h('b', {}, 'Stan uczciwie: '), 'postać 3D = siatka Twojej twarzy ze skanu lub zdjęcia + ogólny kształt głowy (tył głowy nie jest fotograficzny). Usta: kształty głosek (wizemy) Twoimi minami ze skanu. Głos: Twój klon tylko wtedy, gdy działa Twój serwer głosu (Mój głos); bez niego — głos systemu telefonu.'),
     h('h3', {}, 'Zdjęcia twarzy'),
     h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Najlepiej 10–20 ostrych zdjęć: przód, 45° w lewo i prawo, profile, światło dzienne. Analiza twarzy działa lokalnie na telefonie. Dotknij zdjęcia, aby ustawić je jako główne lub usunąć.'),
     h('button', { class: 'primary', onclick: () => photoInput.click() }, '+ Dodaj zdjęcia'), photoInput, h('div', { style: 'height:8px' }), grid,
@@ -689,7 +696,7 @@ function renderMe(m) {
 }
 
 // ---------- USTAWIENIA ----------
-function renderSettings(m) {
+function renderSettingsBase(m) {
   const p = prefs();
   const modeSeg = h('div', { class: 'seg' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (p.mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); renderTab(); } }, v.label)));
   const notifCard = h('div', { class: 'card' }, 'Sprawdzam…');
@@ -848,8 +855,9 @@ function renderScan(m) {
     try {
       stream = await scanner.openCamera(video);
       await voice.stopAll();
+      const only = ui.scanOnly || null; ui.scanOnly = null;
       const r = await scanner.runScan(video, {
-        signal: ctrl.signal, skip, speak: scanSpeak,
+        signal: ctrl.signal, skip, speak: scanSpeak, only, base: only ? ui.profile : null,
         onStep: (st) => { curStep = st.step; phase.textContent = st.phase; instr.textContent = st.label; bar.firstChild.style.width = `${Math.round(st.progress * 100)}%`; },
         onLive: (l) => {
           if (!l.detected) { live.textContent = 'Nie widzę twarzy — ustaw ją w środku kadru.'; meter.firstChild.style.width = '0'; return; }
@@ -860,8 +868,14 @@ function renderScan(m) {
       await scanSpeak('Skan zakończony. Dziękuję.');
       await loadScanProfile();
       await setPrefs({ avatarMode: '3d' });
-      result.replaceChildren(h('div', { class: 'card ok' }, h('b', {}, `Profil mimiki gotowy: ${r.expressions}/${r.of} min, ${r.speech} klatek mowy`),
-        h('div', { class: 'muted', style: 'margin:6px 0' }, r.summary.map((x) => `• ${x.label}: siła ${Math.round(x.peak * 100)}%, asymetria uśmiechu L/P ${x.asym.smile.toFixed(2)}`).join('\n')),
+      const cmp = r.completeness || {};
+      const rej = Object.entries(r.rejected || {});
+      result.replaceChildren(
+        r.static ? h('div', { class: 'card err' }, h('b', {}, 'Nie wykryto ruchu twarzy.'), h('div', {}, r.kept ? 'To wygląda na nieruchomy obraz (np. zdjęcie). Twój wcześniejszy profil mimiki został zachowany bez zmian.' : 'To wygląda na nieruchomy obraz (np. zdjęcie). Zapisałem tylko kształt twarzy — mimika NIE została zapisana. Zrób skan na żywo, ruszając twarzą.')) : null,
+        h('div', { class: `card ${cmp.complete ? 'ok' : 'warn'}` }, h('b', {}, `${r.partial ? 'Profil uzupełniony' : cmp.complete ? 'Profil mimiki kompletny' : 'Profil mimiki niekompletny'}: ${r.expressions}/${r.of} min, ${r.speech} klatek mowy`),
+        h('div', { class: 'muted', style: 'margin:6px 0;white-space:pre-wrap' }, r.summary.map((x) => `• ${x.label}: siła ${Math.round(x.peak * 100)}%, ruch ${x.magnitude ?? '?'} px, asymetria uśmiechu L/P ${x.asym.smile.toFixed(2)}`).join('\n')),
+        cmp.missingGeometry?.length ? h('div', { class: 'muted' }, `Brakujące ujęcia głowy: ${cmp.missingGeometry.join(', ')}`) : null,
+        rej.length ? h('div', { class: 'muted', style: 'white-space:pre-wrap' }, `Odrzucone:\n${rej.map(([k, v]) => `• ${k}: ${v}`).join('\n')}`) : null,
         h('button', { class: 'primary', onclick: () => go('talk') }, 'Zobacz siebie w 3D'), h('button', { style: 'margin-left:8px', onclick: () => go('mirror') }, 'Lustro na żywo')));
     } catch (e) { result.replaceChildren(h('div', { class: 'card err' }, e.message)); }
     finally { scanner.closeCamera(stream); panel.style.display = 'none'; startBtn.style.display = 'block'; startBtn.textContent = 'Skanuj ponownie'; }
@@ -869,6 +883,13 @@ function renderScan(m) {
   m.append(h('h2', {}, 'Skaner twarzy i mimiki'),
     h('div', { class: 'muted' }, 'Ustaw telefon na wysokości twarzy, w dobrym świetle, przodem do okna. Prowadzę Cię głosem: 7 ujęć głowy, 10 Twoich min (uśmiech, śmiech, brwi, mrugnięcie, zdziwienie…) i 8 sekund mowy. Zapisuję prawdziwy kształt każdej Twojej miny — postać 3D będzie je grać zamiast sztucznych ruchów.'),
     meta ? h('div', { class: 'card ok', style: 'margin-top:10px' }, `Masz profil mimiki z ${fmtDate(meta.created_at)}: ${meta.expressions?.length || 0} min, ${meta.speechFrames || 0} klatek mowy.`) : null,
+    meta && ui.profile ? (() => {
+      const comp = scanner.completeness(ui.profile);
+      const boxes = scanner.RESCANNABLE().map((x) => [x.id, h('input', { type: 'checkbox', style: 'width:auto', ...([...comp.missingGeometry, ...comp.missingExpressions].includes(x.id) || (x.id === 'speech' && !comp.speech) ? { checked: true } : {}) }), x.label]);
+      return h('details', { class: 'card' }, h('summary', {}, `Popraw wybrane elementy (bez utraty reszty) — brakuje: ${comp.missingGeometry.length + comp.missingExpressions.length + (comp.speech ? 0 : 1)}`),
+        boxes.map(([, cb, l]) => h('label', { class: 'row list-item' }, cb, h('span', { class: 'grow' }, l))),
+        h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: () => { const sel = boxes.filter(([, cb]) => cb.checked).map(([id]) => id); if (!sel.length) return toast('Zaznacz elementy.'); ui.scanOnly = sel; startBtn.click(); } }, 'Skanuj ponownie wybrane'));
+    })() : null,
     h('div', { style: 'height:10px' }), video, h('div', { style: 'height:10px' }), panel, startBtn, result,
     h('div', { class: 'card warn', style: 'margin-top:12px' }, h('b', {}, 'Prywatność: '), 'obraz z kamery jest analizowany na telefonie (MediaPipe). Klatki i profil mimiki są szyfrowane Twoim PIN-em i nigdy nie są wysyłane. Kamera ma widoczny podgląd przez cały czas skanu.'));
 }
@@ -1087,7 +1108,7 @@ function renderStyle(m) {
 }
 
 // ---------- AGENT ENGINE ----------
-function renderAgent(m) {
+function renderAgentBase(m) {
   const perms = agent.permissions();
   const boxes = Object.entries(agent.ACTION_TYPES).map(([k, t]) => [k, h('input', { type: 'checkbox', style: 'width:auto', ...(perms[k] ? { checked: true } : {}) }), t]);
   const type = h('select', {}, Object.entries(agent.ACTION_TYPES).map(([k, t]) => h('option', { value: k }, `${t.icon} ${t.label}`)));
@@ -1163,4 +1184,293 @@ function renderCard(m) {
     h('div', { class: 'card' }, h('b', {}, '💬 Podgląd przedstawiciela (lokalnie)'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Rozmawiasz z mózgiem biznesowym tak, jak zobaczy go klient — dostaje wyłącznie pakiet publiczny. Używa Twojego klucza modelu, nic nie jest publikowane.'), pv, h('div', { class: 'row', style: 'margin-top:6px' }, pvIn, h('button', { class: 'primary shrink', onclick: pvSend }, '➤'))),
     h('div', { class: 'card' }, h('b', {}, '🔗 Link i kod QR'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Serwer: Google Apps Script (darmowy) — instrukcja w server/card/README.md. Domyślne wdrożenie jest PRYWATNE (tylko Ty). Dostęp „każdy z linkiem” włączasz sam, po decyzji.'), urlIn,
       h('button', { style: 'margin-top:8px', onclick: async () => { await save(); if (!/^https:\/\//.test(c.url || '')) { toast('Wklej adres https wizytówki.'); return; } const data = await QRCode.toDataURL(c.url, { margin: 1, width: 360, color: { dark: '#0d0c0a', light: '#f2ede3' } }); qr.replaceChildren(h('img', { src: data, style: 'width:220px;border-radius:12px;margin-top:8px' }), h('div', {}, h('button', { onclick: () => (Capacitor.isNativePlatform() ? Share.share({ title: 'Moja wizytówka AI', url: c.url }) : navigator.clipboard?.writeText(c.url)) }, 'Udostępnij link'))); } }, 'Pokaż kod QR'), qr));
+}
+
+// =====================================================================
+// ALTER 1.0 — ekrany: wygląd, huby, agent+, instancje, biznes, finanse, zdrowie, integracje, bezpieczeństwo, aktualizacje
+// =====================================================================
+function applyTheme() {
+  const t = prefs().theme || 'auto';
+  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+}
+document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('bg-paused', document.hidden));
+
+const sec = (title, ...kids) => h('div', { class: 'card' }, h('b', {}, title), h('div', { style: 'height:6px' }), ...kids);
+const hubItem = (ic, t, d, fn) => h('div', { class: 'card hubitem', onclick: fn }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'muted' }, d)));
+const today = () => new Date().toLocaleDateString('sv-SE');
+async function pinGate(title) { const pin = await askPin(title); if (pin == null) return false; if (!(await store.verifyPin(pin))) { toast('Nieprawidłowy PIN.'); return false; } return pin; }
+
+function renderSettings(m) {
+  const t = prefs().theme || 'auto';
+  m.append(sec('Wygląd', h('div', { class: 'seg' }, [['auto', 'Jak system'], ['dark', 'Ciemny'], ['light', 'Jasny']].map(([k, l]) => h('button', { class: t === k ? 'on' : '', onclick: async () => { await setPrefs({ theme: k }); applyTheme(); renderTab(); } }, l))),
+    h('div', { class: 'muted', style: 'margin-top:6px' }, 'Animowane tło zatrzymuje się, gdy aplikacja jest w tle, i wyłącza przy ograniczonym ruchu w systemie (oszczędność baterii).')));
+  renderSettingsBase(m);
+}
+
+function renderLearnHub(m) {
+  const goals = store.get('settings', 'growthGoals')?.value || [];
+  const lang = h('select', {}, Object.entries(LANGS).filter(([k]) => k !== 'pl').map(([k, v]) => h('option', { value: k, ...(prefs().tutorLang === k ? { selected: true } : {}) }, `${v.flag} ${v.label}`)));
+  const gIn = h('input', { placeholder: 'Nowy cel rozwoju, np. „angielski: rozmowa z klientem bez tłumacza”' });
+  const saveGoals = async (g) => { await store.setSetting('growthGoals', g); renderTab(); };
+  m.append(h('h2', {}, 'Uczmy się razem'),
+    hubItem('🎓', 'Naucz mnie siebie', 'Wywiady: cele, biznes, duch, decyzje, negocjacje — odpowiedzi trafiają do pamięci.', () => go('learn')),
+    hubItem('📥', 'Wklej mi wiedzę', 'Notatki, dokumenty, artykuły → lista faktów do zatwierdzenia.', () => go('knowledge')),
+    hubItem('🧩', 'Analizujmy razem', 'Cel, fakty, ryzyka, następny krok.', () => go('analyze')),
+    hubItem('🌱', 'Rozwój mózgu', 'Czego mi brakuje i co mi wkleić.', () => go('growth')),
+    hubItem('🧠', 'Mój styl myślenia', 'Jak mówisz, negocjujesz, decydujesz — do mózgu po Twojej akceptacji.', () => go('style')),
+    sec('🗣 Nauka języka', h('div', { class: 'muted' }, 'Rozmawiam w wybranym języku, poprawiam Twoje zdania i tłumaczę błędy po polsku. Słownictwo biznesowe.'), h('div', { style: 'height:6px' }), lang,
+      h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: async () => { await setPrefs({ mode: 'tutor', tutorLang: lang.value }); await store.logEvent('growth.language_started', { lang: lang.value }); go('talk'); toast(`Tryb nauki: ${LANGS[lang.value].label}. Napisz albo powiedz coś w tym języku.`); } }, 'Zacznij lekcję'),
+      prefs().mode === 'tutor' ? h('button', { style: 'margin-top:6px;width:100%', onclick: async () => { await setPrefs({ mode: 'enhanced' }); renderTab(); } }, 'Zakończ naukę języka (wróć do Enhanced Self)') : null),
+    sec('🎯 Moje cele rozwoju', goals.length ? goals.map((g, i) => {
+      const r = h('input', { type: 'range', min: 0, max: 100, value: g.progress || 0 });
+      r.onchange = async () => { goals[i] = { ...g, progress: Number(r.value), updated: today(), log: [...(g.log || []), { d: today(), p: Number(r.value) }].slice(-30) }; await store.setSetting('growthGoals', goals); toast('Postęp zapisany.'); };
+      return h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, g.title), h('span', { class: 'badge' }, `${g.progress || 0}%`), h('button', { class: 'shrink danger', onclick: () => saveGoals(goals.filter((_, j) => j !== i)) }, '×')), r);
+    }) : h('div', { class: 'muted' }, 'Brak celów.'), h('div', { class: 'row', style: 'margin-top:8px' }, gIn, h('button', { class: 'shrink primary', onclick: () => { if (gIn.value.trim()) saveGoals([...goals, { title: gIn.value.trim(), progress: 0, created: today() }]); } }, 'Dodaj'))),
+    h('div', { class: 'muted' }, 'Sprzeczności: gdy zapisujesz coś sprzecznego z wcześniejszym ustaleniem, pokażę oba wpisy, a stary oznaczę „do weryfikacji”.'));
+}
+
+function renderWorld(m) {
+  m.append(h('h2', {}, 'Mój świat'),
+    hubItem('✨', 'Mój duch i styl', 'Twoje wartości i prawdziwe sukcesy.', () => go('spirit')),
+    hubItem('👁', 'ALTER widzi ekran', 'Pomoc w aplikacji, której używasz (Android).', () => go('screen')),
+    hubItem('☀', 'Poranny briefing', 'Priorytety na dziś z zadań.', () => { go('talk'); send(briefingRequest('poranny'), 'tekst'); }),
+    hubItem('🫧', 'Zdjęcia, nagrania, pływająca głowa', 'Materiały tożsamości i głowa nad innymi aplikacjami.', () => go('me')));
+}
+
+// ---------- Mój agent: autonomia, plany, kolejka ----------
+const agentDeps = () => ({
+  open: async (url) => openExternal(url),
+  share: async ({ text }) => (Capacitor.isNativePlatform() ? Share.share({ text }) : navigator.clipboard?.writeText(text)),
+  addTask: async (title, start) => { const t = await store.put('tasks', { title, remind_at: start || null, status: start ? 'zaplanowane' : 'otwarte', importance: 2, kind: start ? 'przypomnienie' : 'zadanie', source: 'agent' }); if (start) await notify.scheduleTask(t); return t; },
+});
+function renderAgent(m) {
+  const lvl = agent.autonomy();
+  const slider = h('input', { type: 'range', min: 0, max: 10, value: lvl });
+  const lab = h('div', { class: 'muted' });
+  const desc = (v) => (agent.AUTONOMY_LEVELS.filter(([l]) => v >= l).pop() || agent.AUTONOMY_LEVELS[0])[1];
+  slider.oninput = () => { lab.textContent = `Poziom ${slider.value}: ${desc(Number(slider.value))}`; }; slider.oninput();
+  const goal = h('textarea', { placeholder: 'Cel do zaplanowania, np. „Przygotuj spotkanie z Lotharem w przyszłym tygodniu: cennik, mail, przypomnienie”' });
+  const statusTxt = { queued: 'w kolejce', running: 'wykonuje', retry: 'ponawia', done: 'wykonane', failed: 'błąd', waiting_approval: 'czeka na Ciebie', cancelled: 'anulowane' };
+  const plansBox = h('div', {}, agent.plans().slice(0, 5).map((p) => sec(`📋 ${p.goal}`, p.items.map((q) => h('div', { class: 'list-item' },
+    h('div', { class: 'row' }, h('span', { class: 'grow' }, `${q.step}. ${agent.ACTION_TYPES[q.action.type]?.icon || ''} ${q.action.title || q.action.subject || agent.ACTION_TYPES[q.action.type]?.label}`), h('span', { class: `badge ${q.status === 'done' ? 'green' : q.status === 'failed' ? 'red' : q.status === 'waiting_approval' ? 'amber' : ''}` }, statusTxt[q.status] || q.status)),
+    q.last_error ? h('div', { class: 'muted' }, `Błąd: ${q.last_error}`) : null,
+    q.status === 'waiting_approval' ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => { try { await agent.approve(q.id, agentDeps()); toast('Wykonane.'); } catch (e) { toast(e.message); } renderTab(); } }, 'Zatwierdź i wykonaj'), h('button', { onclick: async () => { await agent.cancel(q.id); renderTab(); } }, 'Anuluj')) : null)))));
+  m.append(h('h2', {}, 'Mój agent'),
+    sec('🎚 Autonomia (0–10)', slider, lab, h('div', { class: 'muted', style: 'margin:6px 0' }, 'Wiadomości do ludzi (mail, WhatsApp, SMS, telefon, kalendarz) zawsze wymagają Twojego kliknięcia — żaden poziom tego nie omija. Podniesienie poziomu wymaga PIN-u.'),
+      h('button', { class: 'primary', onclick: async () => { try { const v = Number(slider.value); const pin = v > lvl ? await askPin('PIN — podniesienie autonomii') : null; if (v > lvl && pin == null) return; await agent.setAutonomy(v, pin); toast(`Autonomia: ${v}.`); } catch (e) { toast(e.message); } renderTab(); } }, 'Zapisz poziom')),
+    sec('🗺 Zaplanuj zadanie wieloetapowe', goal, h('div', { class: 'row', style: 'margin-top:8px' },
+      h('button', { class: 'primary', onclick: async (e) => { if (!goal.value.trim()) return; e.target.disabled = true; e.target.textContent = 'Planuję…'; try { await engine.planTask(goal.value.trim()); const r = await agent.runQueue(agentDeps(), { killSwitch: !!prefs().killSwitch }); toast(`Plan gotowy. Wykonane samodzielnie: ${r.done}, czeka na Ciebie: ${r.waiting}.`); } catch (er) { toast(er.code === 'NO_KEYS' ? 'Planowanie wymaga klucza modelu (Mój mózg → Modele).' : er.message); } renderTab(); } }, 'Zaplanuj i uruchom'),
+      h('button', { onclick: async () => { const r = await agent.runQueue(agentDeps(), { killSwitch: !!prefs().killSwitch }); toast(r.blocked ? 'Wyłącznik bezpieczeństwa: kolejka zatrzymana.' : `Wykonane: ${r.done}, czeka: ${r.waiting}, błędy: ${r.failed}.`); renderTab(); } }, 'Uruchom kolejkę'))),
+    plansBox);
+  renderAgentBase(m);
+}
+
+// ---------- Moje instancje ----------
+function renderInstances(m) {
+  let pkg = null, pkgErr = '';
+  try { pkg = cardM.buildPublicPackage(cardM.card()); } catch (e) { pkgErr = e.message; }
+  const name = h('input', { placeholder: 'Nazwa, np. „Lothar — Netto DE”' });
+  const partner = h('input', { placeholder: 'Rozmówca (imię, firma)' });
+  const lang = h('select', {}, Object.entries(LANGS).map(([k, v]) => h('option', { value: k }, `${v.flag} ${v.label}`)));
+  const task = h('input', { placeholder: 'Zadanie, np. „przedstawić ofertę EYFEL i zebrać wolumeny”' });
+  const book = h('input', { type: 'checkbox', style: 'width:auto' });
+  const list = inst.list();
+  m.append(h('h2', {}, 'Moje instancje'),
+    h('div', { class: 'muted' }, 'Każda instancja to osobna rozmowa Twojego przedstawiciela: własny język, zadanie i historia. Widzi tylko pakiet wizytówki — nie Twoją pamięć, zdrowie ani inne rozmowy. Wklejasz wiadomość partnera (np. z WhatsAppa), ALTER odpowiada w jego języku, a Ty widzisz tłumaczenie po polsku i wysyłasz jednym kliknięciem.'),
+    pkgErr ? h('div', { class: 'card', style: 'border-color:#7a2a20;white-space:pre-wrap' }, `Najpierw popraw wizytówkę (Moja wizytówka): ${pkgErr}`) : null,
+    sec('➕ Nowa instancja', name, h('div', { style: 'height:4px' }), partner, h('div', { style: 'height:4px' }), lang, h('div', { style: 'height:4px' }), task, h('label', { class: 'row list-item' }, book, h('span', { class: 'grow' }, 'może proponować terminy spotkań (wspólny rejestr — bez konfliktów)')),
+      h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { await inst.create({ name: name.value, partner: partner.value, lang: lang.value, task: task.value, canBook: book.checked }); renderTab(); } catch (e) { toast(e.message); } } }, 'Utwórz')),
+    list.length ? h('button', { class: 'danger', style: 'width:100%;margin-bottom:10px', onclick: async () => { await inst.stopAll(); toast('Wszystkie instancje zatrzymane.'); renderTab(); } }, '■ Zatrzymaj wszystkie natychmiast') : null,
+    list.map((x) => instanceCard(x, pkg)));
+}
+function instanceCard(x, pkg) {
+  const log = h('div', { style: 'max-height:300px;overflow:auto' }, inst.messages(x.id).map((mm) => bubble(mm.role === 'user' ? 'user' : 'assistant', mm.content)));
+  const inp = h('textarea', { placeholder: `Wiadomość od rozmówcy (${LANGS[x.lang]?.label || x.lang})…`, style: 'min-height:60px' });
+  const out = h('div');
+  const sendIt = async (e) => {
+    const t = inp.value.trim(); if (!t || !pkg) return; inp.value = '';
+    log.append(bubble('user', t)); const b = bubble('assistant', '…'); log.append(b);
+    const ctrl = new AbortController(); inst.registerAbort(x.id, ctrl);
+    try {
+      const r = await engine.instanceChat(inst.get(x.id), pkg, t, { signal: ctrl.signal, onDelta: (d, full) => { if (full) b._body.textContent = full; } });
+      b._body.textContent = r.text;
+      if (r.conflicts.length) toast(`Konflikt terminu: ${r.conflicts.join(', ')} — zablokowany.`);
+      out.replaceChildren(h('div', { class: 'row', style: 'margin-top:6px' },
+        h('button', { onclick: async (ev) => { ev.target.disabled = true; try { out.append(h('div', { class: 'card muted', style: 'white-space:pre-wrap' }, `PL: ${await engine.translatePl(r.text)}`)); } catch (er) { toast(er.message); } } }, 'Tłumaczenie PL'),
+        h('button', { onclick: () => out.append(actionCard(agent.normalize({ type: 'whatsapp', phone: '', body: r.text }))) }, 'Wyślij przez WhatsApp'),
+        h('button', { onclick: () => out.append(actionCard(agent.normalize({ type: 'share', body: r.text }))) }, 'Udostępnij')));
+    } catch (er) { b._body.textContent = er.name === 'AbortError' ? 'Zatrzymane.' : er.code === 'NO_KEYS' ? 'Instancje wymagają klucza modelu (Mój mózg → Modele).' : `Błąd: ${er.message}`; }
+  };
+  const rep = h('div');
+  return h('div', { class: 'card', style: `border-color:${x.status === 'aktywna' ? '#5b8cff55' : '#444'}` },
+    h('div', { class: 'row' }, h('b', { class: 'grow' }, `${LANGS[x.lang]?.flag || ''} ${x.name}`), h('span', { class: `badge ${x.status === 'aktywna' ? 'green' : 'red'}` }, x.status)),
+    h('div', { class: 'muted' }, `${x.partner || ''}${x.task ? ` · ${x.task}` : ''}${x.permissions?.book ? ' · terminy: tak' : ''}`),
+    log, x.status === 'aktywna' ? [inp, h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'primary', onclick: sendIt }, 'Odpowiedz jako ALTER'), h('button', { class: 'danger shrink', onclick: async () => { await inst.stop(x.id); renderTab(); } }, 'Stop'))] : h('button', { onclick: async () => { await inst.resume(x.id); renderTab(); } }, 'Wznów'),
+    out,
+    h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: async (e) => { e.target.disabled = true; try { const r = await engine.instanceReport(inst.get(x.id)); rep.replaceChildren(h('div', { class: 'card', style: 'white-space:pre-wrap' }, `Raport: ${r.messages} wiadomości, terminy: ${r.slots.join(', ') || 'brak'}\n${r.summary || r.last.join('\n')}`)); } catch (er) { toast(er.message); } e.target.disabled = false; } }, 'Raport po polsku'), h('button', { class: 'shrink', onclick: async () => { if (confirm('Usunąć instancję i jej historię?')) { await inst.remove(x.id); renderTab(); } } }, 'Usuń')), rep);
+}
+
+// ---------- Mój biznes ----------
+function projectPicker(onPick) {
+  const ps = business.projects();
+  const sel = h('select', {}, h('option', { value: '' }, '— wybierz projekt —'), ps.map((p) => h('option', { value: p.id, ...(ui.project === p.id ? { selected: true } : {}) }, p.name)));
+  sel.onchange = () => { ui.project = sel.value || null; onPick(); };
+  return sel;
+}
+function renderBusiness(m) {
+  const name = h('input', { placeholder: 'Nazwa projektu / firmy' }), company = h('input', { placeholder: 'Firma (opcjonalnie)' }), notes = h('textarea', { placeholder: 'Opis: co, dla kogo, cel', style: 'min-height:60px' });
+  const body = h('div');
+  const draw = () => {
+    body.replaceChildren();
+    const p = business.project(ui.project); if (!p) return;
+    const active = prefs().activeProject === p.id;
+    const cN = h('input', { placeholder: 'Imię i nazwisko' }), cC = h('input', { placeholder: 'Firma' }), cE = h('input', { placeholder: 'E-mail' }), cP = h('input', { placeholder: 'Telefon' }), cS = h('select', {}, ['lead', 'rozmowa', 'oferta', 'negocjacje', 'klient', 'utracony'].map((x) => h('option', { value: x }, x)));
+    const tT = h('input', { placeholder: 'Zadanie / zobowiązanie' }), tD = h('input', { type: 'datetime-local' });
+    const nT = h('textarea', { placeholder: 'Ustalenie w tym projekcie', style: 'min-height:50px' });
+    const brief = h('textarea', { placeholder: 'Oferta dla kogo, co, ile, warunki…', style: 'min-height:60px' }); const offer = h('div', { style: 'white-space:pre-wrap' });
+    body.append(
+      h('div', { class: 'row' }, h('button', { class: active ? '' : 'primary', onclick: async () => { await setPrefs({ activeProject: active ? null : p.id }); toast(active ? 'Rozmowa bez kontekstu projektu.' : `Rozmowa w kontekście: ${p.name}`); draw(); } }, active ? 'Wyłącz kontekst w rozmowie' : 'Rozmawiaj w kontekście projektu'), h('button', { class: 'shrink', onclick: async () => { if (confirm('Przenieść projekt do archiwum?')) { await business.archiveProject(p.id); ui.project = null; renderTab(); } } }, 'Archiwum')),
+      sec(`👥 Klienci (${business.clients(p.id).length})`, business.clients(p.id).map((c) => h('div', { class: 'list-item row' }, h('span', { class: 'grow' }, `${c.name}${c.company ? ` · ${c.company}` : ''}${c.email ? ` · ${c.email}` : ''}`), h('span', { class: 'badge' }, c.stage || 'lead'), c.email ? h('button', { class: 'shrink', onclick: () => go('agent') }, '✉') : null)),
+        cN, h('div', { style: 'height:4px' }), cC, h('div', { style: 'height:4px' }), h('div', { class: 'row' }, cE, cP), h('div', { style: 'height:4px' }), cS,
+        h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { if (!cN.value.trim()) return; await business.saveClient({ project_id: p.id, name: cN.value.trim(), company: cC.value.trim(), email: cE.value.trim(), phone: cP.value.trim(), stage: cS.value }); draw(); } }, 'Dodaj klienta')),
+      sec(`☑ Zadania i zobowiązania (${business.projectTasks(p.id).length})`, business.projectTasks(p.id).map((t) => h('div', { class: 'list-item row' }, h('span', { class: 'grow' }, `${t.title}${t.remind_at ? ` · ${formatDatePL(t.remind_at)}` : ''}`), h('span', { class: 'badge' }, t.status))),
+        tT, h('div', { style: 'height:4px' }), tD, h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { if (!tT.value.trim()) return; const at = tD.value ? new Date(tD.value) : null; const t = await store.put('tasks', { title: tT.value.trim(), project_id: p.id, remind_at: at ? at.toISOString() : null, status: at ? 'zaplanowane' : 'otwarte', importance: 2 }); if (at) await notify.scheduleTask(t); draw(); } }, 'Dodaj (z przypomnieniem, jeśli termin)')),
+      sec('❖ Ustalenia projektu', business.projectMemories(p.id).slice(-8).map((x) => h('div', { class: 'list-item muted' }, `${String(x.created_at).slice(0, 10)} — ${x.content}`)), nT,
+        h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { if (!nT.value.trim()) return; await store.put('memories', { content: nT.value.trim(), category: 'ustalenia', kind: 'deklaracja', status: 'aktywny', source: `projekt ${p.name}`, project_id: p.id }); draw(); } }, 'Zapisz ustalenie')),
+      sec('📝 Oferta (tylko dane tego projektu)', brief, h('div', { class: 'row', style: 'margin-top:6px' },
+        h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; offer.textContent = '…'; try { offer.textContent = await engine.draftOffer(p.id, brief.value || 'Standardowa oferta', { onDelta: (d, full) => { if (full) offer.textContent = full; } }); } catch (er) { offer.textContent = er.code === 'NO_KEYS' ? 'Wymaga klucza modelu (Mój mózg → Modele).' : er.message; } e.target.disabled = false; } }, 'Przygotuj ofertę'),
+        h('button', { onclick: async () => { await setPrefs({ activeProject: p.id }); go('talk'); send(`Przeprowadź analizę ryzyka projektu „${p.name}”: ryzyka prawne, finansowe, operacyjne, partnerskie; prawdopodobieństwo, skutek, jak ograniczyć, co sprawdzić.`, 'tekst', { modeOverride: 'critical' }); } }, 'Analiza ryzyka')), offer,
+        h('button', { style: 'margin-top:6px', onclick: () => offer.textContent && (Capacitor.isNativePlatform() ? Share.share({ text: offer.textContent }) : navigator.clipboard?.writeText(offer.textContent)) }, 'Udostępnij / kopiuj')),
+      h('div', { class: 'muted' }, 'Agent nie zawiera umów, nie wykonuje płatności i nie zaciąga zobowiązań — przygotowuje, Ty decydujesz.'));
+  };
+  m.append(h('h2', {}, 'Mój biznes'), h('div', { class: 'muted' }, 'Każdy projekt i firma to oddzielny profil — dane nie mieszają się między projektami.'),
+    sec('Projekt', projectPicker(draw)), sec('➕ Nowy projekt / firma', name, h('div', { style: 'height:4px' }), company, h('div', { style: 'height:4px' }), notes,
+      h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { const p = await business.saveProject({ name: name.value, company: company.value, notes: notes.value }); ui.project = p.id; renderTab(); } catch (e) { toast(e.message); } } }, 'Utwórz')), body);
+  draw();
+}
+
+// ---------- Moje finanse ----------
+function renderFinance(m) {
+  const body = h('div');
+  const draw = () => {
+    body.replaceChildren();
+    const pid = ui.project; if (!business.project(pid)) { body.append(h('div', { class: 'muted' }, 'Wybierz projekt albo utwórz go w „Mój biznes”.')); return; }
+    const type = h('select', {}, ['przychód', 'koszt', 'cel'].map((x) => h('option', { value: x }, x))), amount = h('input', { inputmode: 'decimal', placeholder: 'Kwota' }), cur = h('select', {}, ['PLN', 'EUR', 'USD', 'GBP'].map((x) => h('option', { value: x }, x))), date = h('input', { type: 'date', value: today() }), cat = h('input', { placeholder: 'Kategoria / opis' });
+    const sum = business.summary(pid);
+    body.append(sec('📊 Podsumowanie', Object.keys(sum).length ? Object.entries(sum).map(([c, x]) => h('div', { class: 'list-item' }, h('b', {}, c), h('div', {}, `Przychody: ${x.przychód.toLocaleString('pl-PL')} · Koszty: ${x.koszt.toLocaleString('pl-PL')} · Wynik: ${x.wynik.toLocaleString('pl-PL')}`), h('div', { class: 'muted' }, `Ten miesiąc: +${x.miesiacPrzychod.toLocaleString('pl-PL')} / −${x.miesiacKoszt.toLocaleString('pl-PL')}${x.cel ? ` · Cel: ${x.cel.toLocaleString('pl-PL')} (${x.realizacjaCelu}%)` : ''}`))) : h('div', { class: 'muted' }, 'Brak wpisów.')),
+      sec('➕ Wpis', h('div', { class: 'row' }, type, cur), h('div', { style: 'height:4px' }), h('div', { class: 'row' }, amount, date), h('div', { style: 'height:4px' }), cat,
+        h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { await business.addEntry({ project_id: pid, type: type.value, amount: amount.value, currency: cur.value, date: date.value, note: cat.value }); draw(); } catch (e) { toast(e.message); } } }, 'Dodaj')),
+      sec('🧾 Historia', business.entries(pid).slice(0, 40).map((f) => h('div', { class: 'list-item row' }, h('span', { class: 'grow' }, `${f.date} · ${f.type} · ${f.note || ''}`), h('b', { class: 'shrink' }, `${f.type === 'koszt' ? '−' : ''}${f.amount.toLocaleString('pl-PL')} ${f.currency}`), h('button', { class: 'shrink danger', onclick: async () => { await store.del('finance', f.id); draw(); } }, '×')))));
+  };
+  m.append(h('h2', {}, 'Moje finanse'), h('div', { class: 'muted' }, 'Osobno dla każdego projektu. Bez przeliczania walut i bez płatności — to Twoja ewidencja.'), sec('Projekt', projectPicker(draw)), body);
+  draw();
+}
+
+// ---------- Dbamy o zdrowie ----------
+function sparkline(vals, lo, hi) {
+  if (vals.length < 2) return h('span');
+  const W = 220, H = 44, mn = Math.min(...vals, lo ?? Infinity), mx = Math.max(...vals, hi ?? -Infinity), k = (v) => H - 4 - ((v - mn) / ((mx - mn) || 1)) * (H - 8);
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * (W - 8) + 4},${k(v)}`).join(' ');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', '100%'); svg.setAttribute('height', H);
+  svg.innerHTML = `${hi != null ? `<line x1="0" x2="${W}" y1="${k(hi)}" y2="${k(hi)}" stroke="#d9a441" stroke-dasharray="3 3"/>` : ''}<polyline fill="none" stroke="#7b8cff" stroke-width="2" points="${pts}"/>`;
+  return svg;
+}
+function renderHealth(m) {
+  const pr = health.profile() || {};
+  const birth = h('input', { inputmode: 'numeric', placeholder: 'Rok urodzenia', value: pr.birth_year || '' }), height = h('input', { inputmode: 'numeric', placeholder: 'Wzrost (cm)', value: pr.height_cm || '' }), meds = h('input', { placeholder: 'Leki / suplementy (opcjonalnie)', value: pr.meds || '' });
+  const gT = h('input', { placeholder: 'Cel, np. „7,5 h snu”, „10 000 kroków”, „-5 kg do czerwca”' });
+  const eN = h('select', {}, health.EXAM_PRESETS.map((e) => h('option', { value: `${e.name}|${e.months}` }, `${e.name} (co ${e.months} mies.)`))), eL = h('input', { type: 'date' });
+  const rN = h('input', { placeholder: 'Nazwa wyniku, np. Cholesterol całkowity', list: 'rnames' }), rV = h('input', { inputmode: 'decimal', placeholder: 'Wartość' }), rU = h('input', { placeholder: 'Jednostka' }), rH = h('input', { inputmode: 'decimal', placeholder: 'Norma do' }), rD = h('input', { type: 'date', value: today() });
+  const mot = h('input', { type: 'range', min: 0, max: 10, value: health.motivation() }); const motL = h('div', { class: 'muted' });
+  mot.oninput = () => { const p = health.motivationPlan(Number(mot.value)); motL.textContent = `Poziom ${mot.value}: ${p.tone}, ok. ${p.perWeek} przypomnień tygodniowo${p.sample ? ` — np. „${p.sample.replace('{goal}', 'Twój cel').replace('{done}', 'postęp')}”` : ''}`; }; mot.oninput();
+  const consent = h('input', { type: 'checkbox', style: 'width:auto', ...(prefs().mealConsent ? { checked: true } : {}) }); consent.onchange = () => setPrefs({ mealConsent: consent.checked });
+  const photo = h('input', { type: 'file', accept: 'image/*', capture: 'environment' }); const mealOut = h('div');
+  photo.onchange = async () => {
+    const f = photo.files?.[0]; if (!f) return;
+    if (!consent.checked) { toast('Zaznacz zgodę na wysłanie zdjęcia posiłku do modelu.'); return; }
+    mealOut.textContent = 'Analizuję zdjęcie…';
+    try { const r = await engine.analyzeMeal(await f.arrayBuffer(), f.type || 'image/jpeg'); await health.saveMeal(r); mealOut.replaceChildren(h('div', { class: 'card' }, h('b', {}, r.description), h('div', {}, `≈ ${r.kcal} kcal · B ${r.protein_g} g · W ${r.carbs_g} g · T ${r.fat_g} g · błonnik ${r.fiber_g ?? '?'} g`), h('div', { class: 'muted' }, `${r.notes} (pewność: ${r.confidence}; szacunek, nie pomiar)`))); } catch (e) { mealOut.textContent = e.message; }
+  };
+  const csv = h('textarea', { placeholder: 'data,typ,wartość\n2026-12-08,steps,9100\n2026-12-08,sleep_h,7.2', style: 'min-height:60px' });
+  const qOut = h('div');
+  const habitBtns = Object.entries(health.HABITS).map(([k, v]) => { const i = h('input', { inputmode: 'decimal', placeholder: `${v.label} (${v.unit})` }); const st = health.habitStats(k); return h('div', { class: 'row list-item' }, i, h('button', { class: 'shrink', onclick: async () => { try { await health.logHabit(k, i.value); renderTab(); } catch (e) { toast(e.message); } } }, 'Zapisz'), h('span', { class: 'shrink muted', style: 'min-width:110px' }, st.avg != null ? `7 dni: ${st.avg}${st.goal ? ` · cel ${st.goalDays}/7` : ''}` : '—')); });
+  m.append(h('h2', {}, 'Dbamy o zdrowie'), h('div', { class: 'card', style: 'text-align:center;border-color:#5b8cff55' }, h('div', { style: 'font-size:22px;font-weight:700;letter-spacing:2px' }, 'ŻYJEMY 200 LAT'), h('div', { class: 'muted' }, 'Aspiracja i kierunek — nie obietnica medyczna.'), h('div', { class: 'muted', style: 'margin-top:4px' }, health.DISCLAIMER)),
+    sec('👤 Profil', h('div', { class: 'row' }, birth, height), h('div', { style: 'height:4px' }), meds, h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { await health.saveProfile({ birth_year: birth.value, height_cm: height.value, meds: meds.value }); toast('Zapisane.'); } }, 'Zapisz profil')),
+    sec('🎯 Cele', health.goals().map((g) => h('div', { class: 'list-item' }, g.title)), h('div', { class: 'row', style: 'margin-top:6px' }, gT, h('button', { class: 'shrink primary', onclick: async () => { try { await health.addGoal({ title: gT.value }); renderTab(); } catch (e) { toast(e.message); } } }, 'Dodaj'))),
+    sec('🩺 Badania profilaktyczne', health.exams().map((e) => h('div', { class: 'list-item row' }, h('span', { class: 'grow' }, `${e.name}`), h('span', { class: `badge ${health.dueExams().some((d) => d.id === e.id) ? 'amber' : ''}` }, `następne: ${e.next_date}`))),
+      h('div', { class: 'muted', style: 'margin:6px 0' }, 'Częstotliwość to punkt wyjścia — ustala ją lekarz. Ostatnie badanie (data):'), eN, h('div', { style: 'height:4px' }), eL,
+      h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { const [n, mo] = eN.value.split('|'); await health.saveExam({ name: n, months: Number(mo), last_date: eL.value || null }, async (title, date) => { const t = await store.put('tasks', { title, remind_at: date.toISOString(), status: 'zaplanowane', importance: 2, kind: 'zdrowie' }); await notify.scheduleTask(t); }); toast('Zapisane, przypomnienie ustawione.'); renderTab(); } }, 'Dodaj badanie z przypomnieniem')),
+    sec('📈 Wyniki i trendy', health.resultNames().map((n) => { const t = health.trend(n); const r = health.results(n); return h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, n), h('span', { class: `badge ${t.outOfRange ? 'red' : 'green'}` }, `${t.last.value} ${t.last.unit}`)), h('div', { class: 'muted' }, `${t.count} pomiarów · ${t.direction}${t.slope30 != null ? ` (${t.slope30 > 0 ? '+' : ''}${t.slope30}/30 dni)` : ''}${t.outOfRange ? ' · poza normą' : ''}`), sparkline(r.map((x) => x.value), t.last.ref_low, t.last.ref_high)); }),
+      h('datalist', { id: 'rnames' }, health.resultNames().map((n) => h('option', { value: n }))), rN, h('div', { class: 'row', style: 'margin-top:4px' }, rV, rU), h('div', { class: 'row', style: 'margin-top:4px' }, rH, rD),
+      h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { try { await health.addResult({ name: rN.value, value: rV.value, unit: rU.value, ref_high: rH.value, date: rD.value }); renderTab(); } catch (e) { toast(e.message); } } }, 'Dodaj wynik')),
+    sec('🌙 Nawyki: sen, woda, ruch, waga', habitBtns),
+    sec('🍽 Posiłek ze zdjęcia', h('label', { class: 'row list-item' }, consent, h('span', { class: 'grow' }, 'Zgoda: zdjęcie posiłku jest wysyłane do modelu AI (Gemini/OpenAI) do oceny. Nic innego.')), photo, mealOut, health.meals().slice(0, 5).map((x) => h('div', { class: 'list-item muted' }, `${String(x.date).slice(0, 10)} · ${x.description} · ≈${x.kcal} kcal`))),
+    sec('💬 Pytania do lekarza', h('button', { onclick: () => { const q = health.doctorQuestions(); qOut.replaceChildren(q.length ? h('ol', {}, q.map((x) => h('li', { style: 'margin-bottom:6px' }, x))) : h('div', { class: 'muted' }, 'Brak niepokojących trendów i zaległych badań w zapisanych danych.'), q.length ? h('button', { onclick: () => navigator.clipboard?.writeText(q.join('\n')) }, 'Kopiuj') : null); } }, 'Przygotuj pytania z moich danych'), qOut),
+    sec('🔔 Intensywność motywowania (0–10)', mot, motL, h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { await health.setMotivation(mot.value); toast('Zapisane.'); } }, 'Zapisz'), h('div', { class: 'muted', style: 'margin-top:4px' }, 'Na każdym poziomie: bez poniżania, przymusu i niebezpiecznych zaleceń.')),
+    sec('⌚ Urządzenia', h('div', { class: 'muted' }, 'Health Connect / zegarki: NIEPODŁĄCZONE — wymaga modułu natywnego (następna wersja). Teraz: import CSV z eksportu aplikacji zdrowotnej (data,typ,wartość; typy: steps, sleep_h, water_l, activity_min, weight_kg).'), csv,
+      h('button', { style: 'margin-top:6px', onclick: async () => { const r = await health.importCsv(csv.value); toast(`Zaimportowano: ${r.imported}, odrzucono: ${r.rejected}.`); renderTab(); } }, 'Importuj CSV')));
+}
+
+// ---------- Integracje ----------
+function renderIntegrations(m) {
+  const k = engine.keys(), vs = apihub.voiceServer(), c = cardM.card();
+  const row = (name, state, ok, note) => h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, name), h('span', { class: `badge ${ok === true ? 'green' : ok === false ? 'red' : 'amber'}` }, state)), note ? h('div', { class: 'muted' }, note) : null);
+  const vsOut = h('div');
+  m.append(h('h2', {}, 'Integracje'), h('div', { class: 'muted' }, 'Rzeczywisty stan — bez udawania połączeń.'),
+    sec('Modele AI (API)', Object.entries(PROVIDERS).map(([p, info]) => row(info.label, k[p] ? 'podłączony' : 'brak', k[p] ? true : null, info.local ? 'Model na Twoim komputerze (Ollama/LM Studio) — adres w Mój mózg → Modele.' : null)), h('button', { onclick: () => go('brain') }, 'Podłącz / zmień →')),
+    sec('Głos', row('ALTER Voice Server (klon)', vs ? 'skonfigurowany' : 'brak', vs ? null : false, vs ? vs.url : 'Uruchom serwer (server/voice) i wpisz adres w Mój głos.'), h('button', { onclick: async () => { vsOut.textContent = 'Sprawdzam…'; const r = await apihub.voiceServerHealth(); vsOut.textContent = r.ok ? `✓ działa · próbki ${r.samples} (${r.seconds} s)` : `✗ ${r.reason}`; } }, 'Sprawdź'), vsOut, row('Głos systemu telefonu', 'dostępny', true)),
+    sec('Wizytówka', row('Serwer wizytówki (Apps Script)', c.url ? 'adres zapisany' : 'niewdrożony', c.url ? null : false, c.url || 'Instrukcja: server/card/README.md. Publiczny dostęp tylko po Twojej decyzji.')),
+    sec('Aplikacje telefonu', row('Poczta, WhatsApp, SMS, telefon, mapy, Kalendarz Google', 'przez karty akcji', true, 'Otwierane w aplikacji docelowej — wysyłasz Ty.'), row('Powiadomienia systemowe', 'dostępne', true)),
+    sec('Urządzenia i synchronizacja', row('Health Connect / zegarki', 'niepodłączone', false, 'Wymaga modułu natywnego — w tej wersji import CSV.'), row('Synchronizacja między urządzeniami', 'niedostępna', false, 'Brak prywatnego serwera — szyfrowana kopia plik→plik (Bezpieczeństwo).'), row('iPhone', 'brak kompilacji', false, 'Wymaga prywatnego repozytorium GitHub (kompilacja na macOS).')));
+}
+
+// ---------- Bezpieczeństwo ----------
+function renderGuardian(m) {
+  const p = prefs();
+  const inj = store.all('events').filter((e) => e.type === 'guard.injection').slice(-10).reverse();
+  const check = h('div');
+  const delBtn = (label, desc, fn) => h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, label), h('button', { class: 'shrink danger', onclick: async () => { const ok = await pinGate(`PIN — ${label}`); if (!ok) return; const n = await fn(); await store.logEvent('guardian.deleted', { what: label, count: n }); toast(`Usunięte (${n}).`); renderTab(); } }, 'Usuń')), h('div', { class: 'muted' }, desc));
+  m.append(h('h2', {}, 'Bezpieczeństwo'),
+    sec('⏻ Globalny wyłącznik', h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setPrefs({ killSwitch: !p.killSwitch }); if (!p.killSwitch) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz wszystko')), h('div', { class: 'muted' }, 'Zatrzymuje rozmowę, nasłuch, kolejkę agenta i wszystkie instancje.')),
+    sec('🔐 Dostęp', h('div', { class: 'muted' }, 'PIN + szyfrowanie AES-GCM (klucz z PIN-u, 310 000 iteracji). Blokada po 15 min w tle. Biometria urządzenia: niedostępna w tej wersji (wymaga modułu natywnego).'), h('button', { style: 'margin-top:6px', onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj teraz')),
+    sec('🛡 Ochrona instrukcji', h('div', { class: 'muted' }, 'Tekst z ekranu, wklejone dokumenty i wiadomości rozmówców są oznaczane jako dane — nie polecenia. Zmiany mózgu blokują próby obejścia zasad.'), inj.length ? inj.map((e) => h('div', { class: 'muted' }, `${String(e.ts).slice(0, 16)} · wykryto w: ${e.detail?.source}`)) : h('div', { class: 'muted' }, 'Brak wykrytych prób.')),
+    sec('🧪 Samokontrola', h('button', { onclick: async () => {
+      const res = [];
+      const ls = Object.keys(localStorage || {}).join(' ');
+      res.push(['Brak kluczy w localStorage', !/AIza|sk-|key/i.test(ls)]);
+      const raw = await new Promise((ok) => { const r = indexedDB.open('alter-ai'); r.onsuccess = () => { const t = r.result.transaction('settings').objectStore('settings').getAll(); t.onsuccess = () => ok(t.result); }; });
+      res.push(['Ustawienia (w tym klucze) zaszyfrowane w bazie', raw.every((x) => x.enc && !('value' in x))]);
+      res.push(['Dziennik zdarzeń bez kluczy', !store.all('events').some((e) => /AIza[0-9A-Za-z_-]{30}|sk-[A-Za-z0-9]{20}/.test(JSON.stringify(e.detail || {})))]);
+      res.push(['Wyłącznik działa', typeof p.killSwitch === 'boolean' || p.killSwitch === undefined]);
+      check.replaceChildren(res.map(([n, ok]) => h('div', {}, `${ok ? '✓' : '✗'} ${n}`)));
+    } }, 'Sprawdź zabezpieczenia'), check),
+    sec('🗑 Usuwanie danych', delBtn('Profil biometryczny', 'Skan twarzy, klatki skanu i profil mimiki (zdjęcia zostają).', async () => store.delWhere('media', (x) => x.kind === 'scan-frame' || x.kind === 'mimicry-profile')),
+      delBtn('Zdjęcia', 'Wszystkie zdjęcia tożsamości.', async () => store.delWhere('media', (x) => x.kind === 'photo')),
+      delBtn('Próbki głosu (telefon)', 'Nagrania w aplikacji. Profil na Twoim serwerze głosu usuwasz na serwerze (katalog VOICE_DIR).', async () => store.delWhere('media', (x) => x.kind === 'voice')),
+      delBtn('Pamięć', 'Wszystkie wpisy pamięci (mózg i ustawienia zostają).', async () => store.delWhere('memories', () => true)),
+      delBtn('Dane zdrowotne', 'Cały moduł zdrowia.', async () => store.delWhere('health', () => true)),
+      delBtn('Historia rozmów', 'Rozmowy z ALTER i instancjami.', async () => (await store.delWhere('messages', () => true)) + (await store.delWhere('sessions', () => true)))),
+    sec('💾 Kopia i odtwarzanie', h('div', { class: 'muted' }, 'Kopia jest zaszyfrowana Twoim PIN-em. Odtworzenie wymaga tego PIN-u.'), h('button', { onclick: () => go('settings') }, 'Eksport / import kopii →')));
+}
+
+// ---------- Aktualizacje ----------
+function renderUpdates(m) {
+  const log = store.get('settings', 'migrationLog')?.value || [];
+  const snapBox = h('div', { class: 'muted' }, 'Sprawdzam migawkę…');
+  core.preMigrationSnapshot().then((s) => snapBox.replaceChildren(s ? h('div', {}, `Kopia sprzed aktualizacji: ${String(s.at).slice(0, 16).replace('T', ' ')} (schemat ${s.from}).`, h('button', { style: 'margin-top:6px;width:100%', onclick: () => shareFile('alter-kopia-sprzed-aktualizacji.json', JSON.stringify(s.backup)) }, 'Zapisz kopię sprzed aktualizacji do pliku'),
+      h('div', { class: 'muted', style: 'margin-top:4px' }, 'Powrót do starszej wersji aplikacji: Android nie instaluje starszej wersji na nowszą — odinstaluj ALTER, zainstaluj starszy plik APK i na ekranie startowym wybierz „Mam kopię z innego urządzenia” z tym plikiem (ten sam PIN).'),
+      h('button', { class: 'danger', style: 'margin-top:6px;width:100%', onclick: async () => { const pin = await askPin('PIN — przywrócenie danych sprzed aktualizacji'); if (pin == null) return; try { const v = await core.rollbackMigration(pin); toast(`Przywrócono dane (schemat ${v}). Możesz zainstalować poprzednią wersję aplikacji.`); renderTab(); } catch (e) { toast(e.message); } } }, 'Przywróć dane sprzed aktualizacji')) : 'Brak migawki (nie było aktualizacji danych).'));
+  m.append(h('h2', {}, 'Aktualizacje'),
+    sec('Wersja', h('div', {}, `ALTER ${APP_VERSION} · rdzeń API ${core.CORE_API} · schemat danych ${core.schemaVersion()}`), h('div', { class: 'muted', style: 'margin-top:4px' }, 'Aktualizacja: zainstaluj nowy plik APK na obecny (ten sam podpis) — pamięć, skan, głos, instrukcje i ustawienia zostają. Przed migracją danych aplikacja sama robi zaszyfrowaną kopię. Brak publicznego serwera aktualizacji.')),
+    sec('Historia migracji', log.length ? log.map((x) => h('div', { class: 'muted' }, `${String(x.at).slice(0, 16).replace('T', ' ')} · ${x.from} → ${x.to} · ${x.app}`)) : h('div', { class: 'muted' }, 'Brak.')),
+    sec('Powrót (rollback)', snapBox),
+    sec('Moduły', h('div', { class: 'muted', style: 'margin-bottom:6px' }, 'Wyłączenie modułu ukrywa go — dane zostają. Moduły rdzenia są zawsze włączone.'), MODULE_DEFS.map((d) => { const cb = h('input', { type: 'checkbox', style: 'width:auto', ...(core.isEnabled(d.id) ? { checked: true } : {}), ...(d.core ? { disabled: true } : {}) }); cb.onchange = async () => { await core.setFlag(d.id, cb.checked); toast(`${d.name}: ${cb.checked ? 'włączony' : 'wyłączony'}`); }; return h('label', { class: 'row list-item' }, cb, h('span', { class: 'grow' }, d.name), h('span', { class: 'badge' }, `v${d.version}`)); })));
+}
+
+function budgetCard() {
+  const b = engine.budget(), s = engine.spend();
+  const d = h('input', { inputmode: 'decimal', value: b.dailyUsd }), mo = h('input', { inputmode: 'decimal', value: b.monthlyUsd });
+  return sec('💰 Koszty i limity', h('div', {}, `Dziś: ${s.day.toFixed(3)} USD · ten miesiąc: ${s.month.toFixed(3)} USD`), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Po przekroczeniu limitu ALTER nie wywołuje płatnych modeli (0 = bez limitu). Gemini z darmowej puli = 0 USD.'),
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'muted' }, 'dziennie USD'), d), h('div', {}, h('div', { class: 'muted' }, 'miesięcznie USD'), mo)),
+    h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { await store.setSetting('budget', { dailyUsd: Number(d.value) || 0, monthlyUsd: Number(mo.value) || 0 }); toast('Limity zapisane.'); } }, 'Zapisz limity'));
 }

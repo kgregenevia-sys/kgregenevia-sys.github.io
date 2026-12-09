@@ -50,8 +50,8 @@ async def main():
 
         await page.click("header.top .burger"); await page.wait_for_timeout(300)
         t = await page.inner_text(".drawer")
-        check("panel: nowe dodatki 0.4 (styl, głos, agent, wizytówka, API Hub)", all(x in t for x in ["Mój styl myślenia", "Mój głos (klon)", "Agent — działania", "Wizytówka AI (moduł 15)", "API Hub — silniki"]))
-        await page.click(".drawer >> text=API Hub — silniki"); await page.wait_for_timeout(300)
+        check("panel: nowe dodatki 0.4 (styl, głos, agent, wizytówka, API Hub)", all(x in t for x in ["Mój głos", "Mój agent", "Moja wizytówka", "Integracje", "Uczmy się razem"]))
+        await page.click(".drawer .item >> text=Mój głos"); await page.wait_for_timeout(300)
 
         # --- API Hub + PRAWDZIWY serwer głosu ---
         await page.select_option("main select >> nth=0", "alter-voice")
@@ -88,7 +88,7 @@ async def main():
         await page.wait_for_function("document.querySelector('main').innerText.includes('Ekonomiczny')", timeout=15000)
 
         # --- Agent: uprawnienia z PIN-em ---
-        await page.click("header.top .burger"); await page.click(".drawer >> text=Agent — działania"); await page.wait_for_timeout(300)
+        await page.click("header.top .burger"); await page.click(".drawer .item >> text=Mój agent"); await page.wait_for_timeout(300)
         await page.locator("label.row", has_text="WhatsApp").locator("input").uncheck()
         await page.click("text=Zapisz uprawnienia (PIN)"); await page.fill("input[placeholder='PIN']", "0000"); await page.click("button:has-text('Potwierdź')")
         await page.wait_for_timeout(2000)
@@ -119,7 +119,7 @@ async def main():
         await page.screenshot(path="/home/claude/e2e/41_akcje.png", full_page=True)
 
         # --- Learning Engine ---
-        await page.click("header.top .burger"); await page.click(".drawer >> text=Mój styl myślenia"); await page.wait_for_timeout(300)
+        await page.click("header.top .burger"); await page.click(".drawer .item >> text=Uczmy się razem"); await page.wait_for_timeout(300); await page.click("main .hubitem >> text=Mój styl myślenia"); await page.wait_for_timeout(300)
         t = await page.inner_text("main")
         check("styl: obserwacje liczone z moich wiadomości", "Wiadomości: 2" in t, re.sub(r"\s+", " ", t.split("Obserwacje")[-1])[:110])
         await page.click("text=Zaproponuj mój profil stylu"); await page.wait_for_selector("text=Propozycja do akceptacji", timeout=15000)
@@ -130,7 +130,7 @@ async def main():
         check("zatwierdzony styl trafia do mózgu prywatnego", "ZATWIERDZONY STYL" in sysT and "Najpierw pytam o wolumen" in sysT)
 
         # --- Wizytówka (moduł 15) ---
-        await page.click("header.top .burger"); await page.click(".drawer >> text=Wizytówka AI (moduł 15)"); await page.wait_for_timeout(300)
+        await page.click("header.top .burger"); await page.click(".drawer .item >> text=Moja wizytówka"); await page.wait_for_timeout(300)
         await page.fill("textarea[placeholder^='Krótko o firmie']", "Pośrednictwo w handlu maszynami przemysłowymi w Europie.")
         await page.click("text=+ Dodaj ofertę")
         await page.fill("input[placeholder='nazwa oferty']", "Linia do pakowania 2019")

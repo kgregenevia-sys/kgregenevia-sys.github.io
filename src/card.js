@@ -18,6 +18,7 @@ export const DEFAULT_CARD = {
   booking: { enabled: true, minutes: 30, hours: 'pn–pt 9:00–17:00 (czas polski)', calendarId: '' },
   likeness: { photo: false, voice: false }, // zgody na wizerunek i głos w PUBLICZNEJ wizytówce (domyślnie NIE)
   takeover: true,
+  links: [], // { id, label, expires_at|null, revoked } — dostęp do wizytówki tylko przez ważny link
 };
 
 // Słowa i wzorce, których nie może być w publicznym pakiecie (pl/en/de).
@@ -61,6 +62,7 @@ export function buildPublicPackage(c = card()) {
     booking: { enabled: !!c.booking?.enabled, minutes: Math.max(15, Math.min(120, Number(c.booking?.minutes) || 30)), hours: s(c.booking?.hours, 120) },
     likeness: { photo: !!c.likeness?.photo, voice: !!c.likeness?.voice },
     takeover: !!c.takeover,
+    links: (c.links || []).map((l) => ({ id: String(l.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 40), expires_at: l.expires_at || null, revoked: !!l.revoked })),
   };
   const problems = [];
   const walk = (v, path) => {
@@ -92,3 +94,10 @@ ZATWIERDZONE OFERTY:\n${offers}
 FAQ:\n${faq}
 DOKUMENTY DO POKAZANIA:\n${docs}`;
 }
+
+/** Nowy link z terminem ważności (dni; 0 = bezterminowo). Identyfikator losowy, 128 bitów. */
+export function newLink(label, days = 7) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  return { id, label: String(label || 'link').slice(0, 60), created_at: new Date().toISOString(), expires_at: days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null, revoked: false };
+}
+export function linkStatus(l, now = Date.now()) { return l.revoked ? 'unieważniony' : l.expires_at && new Date(l.expires_at).getTime() < now ? 'wygasł' : 'aktywny'; }

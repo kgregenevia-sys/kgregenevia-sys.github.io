@@ -54,8 +54,9 @@ export async function openCamera(video) {
 }
 export function closeCamera(stream) { stream?.getTracks().forEach((t) => t.stop()); }
 
-const qc = document.createElement('canvas');
+let qc = null; // płótno analizy jakości tworzone przy pierwszym użyciu (moduł działa też poza przeglądarką — testy)
 function quality(video) {
+  qc ||= document.createElement('canvas');
   qc.width = 96; qc.height = 72;
   const x = qc.getContext('2d', { willReadFrequently: true });
   x.drawImage(video, 0, 0, 96, 72);
@@ -92,10 +93,42 @@ export function frameJpeg(video, maxW = 1024) {
  * Prowadzi pełny skan. Callbacki: onStep({phase, step, label, say, progress}), onLive({quality, detected, score, pose}), speak(text)
  * Zwraca podsumowanie profilu albo rzuca wyjątek przy anulowaniu.
  */
-export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
+// ---- Kontrola danych: ruch, ustawienie twarzy, kompletność (funkcje czyste — testowane jednostkowo) ----
+export const EXPR_MIN_REL = 0.018;   // mina musi przesunąć punkty twarzy o ≥1,8% szerokości twarzy względem neutralnej
+export const SPEECH_MIN_JAW = 0.08;  // zakres otwarcia żuchwy podczas czytania
+export const STATIC_REL = 0.0008;    // mediana ruchu klatka-do-klatki poniżej = obraz nieruchomy (np. zdjęcie)
+export const faceWidth = (P) => Math.hypot(P[234 * 3] - P[454 * 3], P[234 * 3 + 1] - P[454 * 3 + 1]) || 1;
+export function relMagnitude(d, P) { let m = 0; for (let i = 0; i < Math.min(d.length, 468 * 3); i++) m = Math.max(m, Math.abs(d[i])); return m / faceWidth(P); }
+export function frameMotion(P, prev) { if (!prev) return null; let s = 0; for (let i = 0; i < 468; i++) s += Math.hypot(P[i * 3] - prev[i * 3], P[i * 3 + 1] - prev[i * 3 + 1]); return s / 468 / faceWidth(P); }
+export function median(xs) { const a = xs.filter((x) => x != null).sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; }
+/** Ustawienie twarzy w kadrze: za daleko / za blisko / poza środkiem. */
+export function framingHint(P, W, H) {
+  let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+  for (let i = 0; i < 468; i++) { minx = Math.min(minx, P[i * 3]); maxx = Math.max(maxx, P[i * 3]); miny = Math.min(miny, P[i * 3 + 1]); maxy = Math.max(maxy, P[i * 3 + 1]); }
+  const w = (maxx - minx) / W, cx = (minx + maxx) / 2 / W, cy = (miny + maxy) / 2 / H;
+  if (w < 0.22) return 'Twarz za daleko — zbliż telefon.';
+  if (w > 0.85) return 'Twarz za blisko — odsuń telefon.';
+  if (Math.abs(cx - 0.5) > 0.2 || Math.abs(cy - 0.5) > 0.22) return 'Ustaw twarz na środku kadru.';
+  return '';
+}
+/** Raport kompletności profilu. */
+export function completeness(profile) {
+  const g = Object.keys(profile.frames || {}), e = Object.keys(profile.expressions || {});
+  return {
+    geometry: g, missingGeometry: GEOMETRY_STEPS.map((x) => x.id).filter((x) => !g.includes(x)),
+    expressions: e, missingExpressions: EXPRESSION_STEPS.map((x) => x.id).filter((x) => !e.includes(x)),
+    speech: (profile.speech || []).length > 0, static: !!profile.static,
+    complete: g.length === GEOMETRY_STEPS.length && e.length === EXPRESSION_STEPS.length && (profile.speech || []).length > 0 && !profile.static,
+  };
+}
+export const RESCANNABLE = () => [...GEOMETRY_STEPS.filter((x) => !['front', 'neutral'].includes(x.id)).map((x) => ({ id: x.id, label: x.say })), ...EXPRESSION_STEPS.map((x) => ({ id: x.id, label: x.label })), { id: 'speech', label: 'Mowa (ruch ust)' }];
+
+export async function runScan(video, { onStep, onLive, speak, signal, skip, only = null, base: baseProfile = null }) {
+  const want = (id) => !only || only.includes(id);
+  if (only && !baseProfile) throw new Error('Ponowny skan wybranych elementów wymaga istniejącego profilu.');
   const lm = await videoLandmarker();
   const W = video.videoWidth, H = video.videoHeight;
-  let lastTs = -1;
+  let lastTs = -1, prevP = null; const motions = []; const rejected = {};
   const sample = () => {
     const ts = Math.max(lastTs + 1, Math.round(performance.now()));
     lastTs = ts;
@@ -105,7 +138,10 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
     if (!pts) return { detected: false, quality: q };
     const P = toPixels(pts, W, H);
     const bs = blendMap(r);
-    return { detected: true, quality: q, P, bs, pose: poseProxy(P), smile: avg(bs, 'mouthSmileLeft', 'mouthSmileRight') };
+    const fh = framingHint(P, W, H);
+    const qf = fh && q.ok ? { ...q, ok: false, hint: fh } : q;
+    const mv = frameMotion(P, prevP); prevP = P; if (mv != null) motions.push(mv);
+    return { detected: true, quality: qf, P, bs, pose: poseProxy(P), smile: avg(bs, 'mouthSmileLeft', 'mouthSmileRight') };
   };
   const tick = () => new Promise((res) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => res()) : setTimeout(res, 33)));
   const aborted = () => signal?.aborted;
@@ -116,7 +152,9 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
   let k = 0;
 
   // ---- 1. Geometria ----
+  if (only && baseProfile) base = poseProxy(Float32Array.from(baseProfile.neutral));
   for (const step of GEOMETRY_STEPS) {
+    if (!want(step.id)) continue;
     k++;
     onStep({ phase: 'Geometria twarzy', step: step.id, label: step.say, progress: k / total });
     await speak(step.say);
@@ -143,12 +181,13 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
       } else since = 0;
     }
   }
-  const neutral = geometry.neutral?.P || geometry.front?.P;
-  if (!neutral) throw new Error('Nie udało się uchwycić neutralnej twarzy.');
+  const neutral = baseProfile && only ? Float32Array.from(baseProfile.neutral) : (geometry.neutral?.P || geometry.front?.P);
+  if (!neutral) throw new Error('Nie udało się uchwycić neutralnej twarzy — popraw światło i ustawienie twarzy.');
 
   // ---- 2. Mimika ----
   const expressions = {};
   for (const ex of EXPRESSION_STEPS) {
+    if (!want(ex.id)) continue;
     k++;
     onStep({ phase: 'Twoja mimika', step: ex.id, label: ex.say, progress: k / total });
     await speak(ex.say);
@@ -170,9 +209,12 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
       }
       if (!started && performance.now() - t0 > 15000) break; // nie udało się — można powtórzyć później
     }
+    if (!best) rejected[ex.id] = 'nie wykryto miny w 15 s';
     if (best) {
       const { aligned } = alignTo(neutral, best.P);
       const d = delta(aligned, neutral);
+      const rel = relMagnitude(d, neutral);
+      if (rel < EXPR_MIN_REL) { rejected[ex.id] = `brak ruchu twarzy (${(rel * 100).toFixed(1)}% < ${(EXPR_MIN_REL * 100).toFixed(1)}%)`; continue; }
       const asym = {
         smile: (best.bs.mouthSmileLeft || 0) / ((best.bs.mouthSmileRight || 0) + 1e-3),
         brow: ((best.bs.browOuterUpLeft || 0) + (best.bs.browDownLeft || 0)) / ((best.bs.browOuterUpRight || 0) + (best.bs.browDownRight || 0) + 1e-3),
@@ -183,10 +225,11 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
   }
 
   // ---- 3. Mowa: Twój sposób poruszania ustami ----
+  const speech = [];
+  if (want('speech')) {
   k++;
   onStep({ phase: 'Twoja mowa', step: 'speech', label: `Przeczytaj na głos: „${SPEECH_TEXT}”`, progress: k / total });
   await speak('Teraz przeczytaj na głos zdanie z ekranu, swoim normalnym tempem.');
-  const speech = [];
   const tS = performance.now();
   let lastKeep = 0;
   while (performance.now() - tS < SPEECH_MS) {
@@ -203,18 +246,33 @@ export async function runScan(video, { onStep, onLive, speak, signal, skip }) {
     // tylko dolna część twarzy (usta, żuchwa, policzki) — reszta to szum
     speech.push({ t: Math.round(now - tS), d: quantize(d), jaw: +(s.bs.jawOpen || 0).toFixed(3) });
   }
+  const jaws = speech.map((x) => x.jaw);
+  if (jaws.length && Math.max(...jaws) - Math.min(...jaws) < SPEECH_MIN_JAW) { rejected.speech = 'usta się nie poruszały'; speech.length = 0; }
+  }
 
-  const profile = {
-    version: 1, created_at: new Date().toISOString(), w: W, h: H,
+  const isStatic = !Object.keys(expressions).length && median(motions) < STATIC_REL && motions.length > 20;
+  const newFrames = Object.fromEntries(Object.entries(geometry).map(([kk, v]) => [kk, v.mediaId]));
+  const profile = baseProfile && only ? {
+    ...baseProfile, version: 2, updated_at: new Date().toISOString(),
+    frames: { ...(baseProfile.frames || {}), ...newFrames },
+    expressions: { ...(baseProfile.expressions || {}), ...expressions },
+    speech: want('speech') && speech.length ? speech : baseProfile.speech, static: false,
+  } : {
+    version: 2, created_at: new Date().toISOString(), w: W, h: H,
     neutral: Array.from(neutral), neutralFrame: geometry.neutral?.mediaId || geometry.front?.mediaId,
-    frames: Object.fromEntries(Object.entries(geometry).map(([kk, v]) => [kk, v.mediaId])),
-    expressions, speech,
+    frames: newFrames, expressions, speech, static: isStatic,
   };
+  profile.rejected = rejected; profile.motionMedian = +median(motions).toFixed(5);
   const bytes = new TextEncoder().encode(JSON.stringify(profile));
+  if (profile.static && latestProfileMeta()?.expressions?.length) {
+    await store.logEvent('identity.scan_static_rejected', { motion: profile.motionMedian });
+    return { id: null, expressions: 0, of: EXPRESSION_STEPS.length, speech: 0, summary: [], completeness: completeness(profile), rejected, static: true, kept: true };
+  }
   for (const old of store.all('media').filter((m) => m.kind === 'mimicry-profile')) await store.del('media', old.id);
   const saved = await store.putMedia({ kind: 'mimicry-profile', expressions: Object.keys(expressions), speechFrames: speech.length, neutralFrame: profile.neutralFrame }, bytes.buffer);
-  await store.logEvent('identity.scan_completed', { expressions: Object.keys(expressions).length, speech: speech.length });
-  return { id: saved.id, expressions: Object.keys(expressions).length, of: EXPRESSION_STEPS.length, speech: speech.length, summary: Object.values(expressions).map((e) => ({ label: e.label, peak: e.peak, asym: e.asym })) };
+  await store.logEvent('identity.scan_completed', { expressions: Object.keys(profile.expressions).length, speech: (profile.speech || []).length, static: !!profile.static, partial: !!only });
+  const comp = completeness(profile);
+  return { id: saved.id, expressions: comp.expressions.length, of: EXPRESSION_STEPS.length, speech: profile.speech?.length || 0, summary: Object.values(profile.expressions).map((e) => ({ label: e.label, peak: e.peak, asym: e.asym, magnitude: e.magnitude })), completeness: comp, rejected, static: isStatic && !only, partial: !!only };
 }
 
 export function latestProfileMeta() { return store.all('media').filter((m) => m.kind === 'mimicry-profile').sort((a, b) => b.created_at.localeCompare(a.created_at))[0] || null; }

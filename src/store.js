@@ -3,8 +3,9 @@
 // Bez PIN-u danych nie da się odczytać — także z kopii zapasowej.
 
 const DB_NAME = 'alter-ai';
-const DB_VER = 1;
-export const COLLECTIONS = ['memories', 'tasks', 'messages', 'brains', 'events', 'costs', 'settings', 'media'];
+const DB_VER = 2;
+// v1.0 (schemat 2): zdrowie, projekty, finanse, klienci, instancje, sesje instancji, kolejka agenta — osobne kolekcje (izolacja modułów).
+export const COLLECTIONS = ['memories', 'tasks', 'messages', 'brains', 'events', 'costs', 'settings', 'media', 'health', 'projects', 'clients', 'finance', 'instances', 'sessions', 'queue'];
 
 let db = null;
 let key = null;
@@ -101,6 +102,12 @@ export async function verifyPin(pin) {
 }
 
 export function lock() { key = null; cache.clear(); }
+
+// Metadane systemowe (np. migawka przed migracją) — zapisywane jako zaszyfrowane kopie, nie jawnie.
+export async function putMeta(name, value) { await tx('meta', 'readwrite', (s) => s.put(value, name)); }
+export async function getMeta(name) { return tx('meta', 'readonly', (s) => reqP(s.get(name))); }
+export async function delMeta(name) { await tx('meta', 'readwrite', (s) => s.delete(name)); }
+export async function delWhere(col, pred) { let n = 0; for (const r of all(col)) if (pred(r)) { await del(col, r.id); n++; } return n; }
 
 async function loadAll() {
   for (const c of COLLECTIONS) {

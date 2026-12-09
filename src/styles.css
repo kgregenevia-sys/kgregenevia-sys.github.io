@@ -96,3 +96,46 @@ header.top .state { font-size: 11px; color: var(--muted); }
 @keyframes slide { from { transform: translateX(-100%); } }
 @keyframes fade { from { opacity: 0; } }
 .growth .prio1 { border-left: 3px solid var(--gold); }
+
+/* ===================== ALTER 1.0 PREMIUM =====================
+   Głęboka czerń, grafit, niebieskie i fioletowe akcenty, przestrzenne tło (oszczędne: zatrzymane w tle
+   i przy ograniczonym ruchu), tryb jasny i ciemny, cele dotyku 44 px, obsługa jedną ręką. */
+:root {
+  --bg: #05060a; --panel: rgba(18,20,28,.86); --panel2: #171a24; --line: #242838; --text: #eceef5; --muted: #8e93a6;
+  --gold: #6f8cff; --gold2: #a9b8ff; --accent2: #9b6bff; --grad: linear-gradient(135deg, #5b8cff 0%, #8f6bff 100%);
+  color-scheme: dark;
+}
+:root[data-theme=light] { --bg: #f3f4f8; --panel: rgba(255,255,255,.92); --panel2: #eceef5; --line: #d9dce7; --text: #12141c; --muted: #5d6275; --gold: #3f63e6; --gold2: #3f63e6; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { --bg: #f3f4f8; --panel: rgba(255,255,255,.92); --panel2: #eceef5; --line: #d9dce7; --text: #12141c; --muted: #5d6275; --gold: #3f63e6; --gold2: #3f63e6; color-scheme: light; } }
+html, body { background: var(--bg); font-family: 'Inter', -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; }
+body::before { content: ''; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+  background: radial-gradient(40% 35% at 20% 15%, rgba(91,140,255,.16), transparent 70%), radial-gradient(35% 30% at 85% 25%, rgba(155,107,255,.14), transparent 70%), radial-gradient(45% 40% at 50% 95%, rgba(60,90,200,.10), transparent 70%);
+  animation: alterDrift 48s ease-in-out infinite alternate; will-change: transform; }
+:root[data-theme=light] body::before { opacity: .55; }
+@keyframes alterDrift { from { transform: translate3d(-2%, -1%, 0) scale(1); } to { transform: translate3d(2%, 2%, 0) scale(1.06); } }
+.bg-paused body::before { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { body::before { animation: none; } * { transition: none !important; } }
+button { min-height: 44px; transition: transform .12s ease, filter .12s ease; }
+button:active { transform: scale(.98); }
+button.primary { background: var(--grad); color: #fff; box-shadow: 0 6px 22px rgba(91,140,255,.25); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+input, textarea, select { font-size: 16px; min-height: 44px; }
+input[type=checkbox], input[type=range] { min-height: auto; accent-color: var(--gold); }
+.card { background: var(--panel); backdrop-filter: blur(12px); border-color: var(--line); border-radius: 16px; }
+.card.hubitem { display: flex; gap: 12px; align-items: center; cursor: pointer; }
+.card.hubitem .ic { font-size: 22px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: var(--panel2); flex: none; }
+h3 { color: var(--gold2); }
+header.top { background: rgba(5,6,10,.72); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+:root[data-theme=light] header.top, :root[data-theme=light] nav.tabs { background: rgba(243,244,248,.85); }
+header.top .title { letter-spacing: 6px; font-weight: 600; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+nav.tabs { background: rgba(8,9,14,.88); }
+nav.tabs button.on { color: var(--gold2); }
+.stage { background: radial-gradient(ellipse at 50% 38%, rgba(91,140,255,.18), rgba(155,107,255,.06) 45%, transparent 72%) !important; }
+.drawer { background: rgba(10,11,17,.96); backdrop-filter: blur(16px); }
+:root[data-theme=light] .drawer { background: rgba(250,250,253,.97); }
+.drawer .item { min-height: 52px; border-radius: 12px; }
+.drawer .item .ic { color: var(--gold2); }
+.msg.assistant { background: var(--panel); }
+.msg.user { background: linear-gradient(135deg, rgba(91,140,255,.22), rgba(143,107,255,.22)); }
+.badge.green { color: #8fe0b0; } .badge.amber { color: #f0cf8a; }
+@media (max-width: 360px) { main { padding: 10px 10px 90px; } h2 { font-size: 18px; } .row { flex-wrap: wrap; } nav.tabs button { font-size: 10px; } }

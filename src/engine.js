@@ -6,10 +6,14 @@ import { DEFAULT_BRAIN, composeSystemPrompt } from './brains.js';
 import { streamFilter, stripTags } from './emotion.js';
 import * as agent from './agent.js';
 import * as learning from './learning.js';
-import { streamChat, estimateCost, DEFAULT_PRICES, PROVIDERS } from './providers.js';
+import * as business from './business.js';
+import { streamChat, estimateCost, DEFAULT_PRICES, PROVIDERS, setBaseUrl } from './providers.js';
+import { wrapUntrusted, detectInjection } from './guard.js';
+function guardWrap(text, label, source, cid) { const w = wrapUntrusted(text, label); if (w.hits.length) store.logEvent('guard.injection', { source, hits: w.hits.length }, cid); return w.text; }
+import { tokenize as tok } from './memory.js';
 import * as notify from './notify.js';
 
-const PROVIDER_ORDER = ['gemini', 'anthropic', 'openai'];
+const PROVIDER_ORDER = ['gemini', 'anthropic', 'openai', 'local'];
 let pendingReminder = null;
 
 export async function ensureDefaults() {
@@ -81,7 +85,24 @@ async function logCost(provider, model, usage, purpose, correlation_id) {
   await store.put('costs', { provider, model, input: usage.input, output: usage.output, usd, purpose, correlation_id, ts: new Date().toISOString() });
 }
 
+// ---------- limity wydatków ----------
+export const budget = () => ({ dailyUsd: 2, monthlyUsd: 20, ...(store.get('settings', 'budget')?.value || {}) });
+export function spend(now = new Date()) {
+  const day = now.toISOString().slice(0, 10), mon = day.slice(0, 7);
+  let d = 0, m = 0;
+  for (const c of store.all('costs')) { const ts = String(c.ts || c.created_at || ''); if (ts.startsWith(day)) d += c.usd || 0; if (ts.startsWith(mon)) m += c.usd || 0; }
+  return { day: d, month: m };
+}
+export function checkBudget() {
+  const b = budget(), s = spend();
+  const err = (msg) => Object.assign(new Error(msg), { code: 'BUDGET' });
+  if (b.dailyUsd > 0 && s.day >= b.dailyUsd) throw err(`Osiągnięty dzienny limit kosztów modeli: ${b.dailyUsd} USD (wydano ${s.day.toFixed(3)} USD). Zmień limit w Mózg → Koszty albo użyj darmowego Gemini.`);
+  if (b.monthlyUsd > 0 && s.month >= b.monthlyUsd) throw err(`Osiągnięty miesięczny limit kosztów modeli: ${b.monthlyUsd} USD (wydano ${s.month.toFixed(3)} USD).`);
+}
+const keyFor = (provider) => { if (provider === 'local') { setBaseUrl('local', String(keys().local).replace(/\/$/, '')); return 'none'; } return keys()[provider]; };
+
 async function callWithFallback({ tier, system, messages, onDelta, signal, purpose, cid, maxTokens }) {
+  checkBudget();
   const chain = providerChain(tier);
   if (!chain.length) {
     const err = new Error('NO_KEYS');
@@ -92,7 +113,7 @@ async function callWithFallback({ tier, system, messages, onDelta, signal, purpo
   for (const provider of chain) {
     const model = modelFor(provider, tier === 'economy' ? 'economy' : 'advanced');
     try {
-      const r = await streamChat({ provider, model, key: keys()[provider], system, messages, onDelta, signal, maxTokens });
+      const r = await streamChat({ provider, model, key: keyFor(provider), system, messages, onDelta, signal, maxTokens });
       await logCost(provider, model, r.usage, purpose, cid);
       await store.logEvent('model.ok', { provider, model, tier, usage: r.usage }, cid);
       return { ...r, provider };
@@ -122,6 +143,17 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   // Sesja nauki (wywiad): odpowiedzi właściciela trafiają do pamięci jako jego deklaracje
   if (interview && !/^(zapamiętaj|zapamietaj|przypomnij|dodaj zadanie)/i.test(text.trim())) return interviewAnswer(text, cid);
 
+  // Potwierdzenie usunięcia wpisu z pamięci
+  if (pendingForget) {
+    const pf = pendingForget; pendingForget = null;
+    if (/^(tak|usuń|usun|potwierdzam)/i.test(text.trim())) {
+      await store.del('memories', pf.id);
+      await store.logEvent('memory.deleted', { id: pf.id, by: 'polecenie głosowe/tekstowe' }, cid);
+      return reply(`Usunięte z pamięci: „${pf.content}”.`, { cid, kind: 'action', action: { type: 'memory.deleted', id: pf.id } });
+    }
+    if (/^(nie|anuluj|zostaw)/i.test(text.trim())) return reply('Nic nie usunąłem.', { cid, kind: 'system' });
+  }
+
   // Dokończenie przypomnienia bez terminu
   if (pendingReminder) {
     const when = parseWhen(text);
@@ -133,10 +165,34 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   if (intent.type === 'stop') return reply('', { cid, kind: 'stop' });
   if (intent.type === 'remember_missing') return reply('Co mam zapamiętać? Powiedz na przykład: „zapamiętaj, że spotkanie z Adrianem jest w piątek”.', { cid, kind: 'system' });
 
-  if (intent.type === 'remember') {
-    const mem = await store.put('memories', { content: intent.content, category: intent.category, kind: 'deklaracja', status: 'aktywny', source: `rozmowa ${new Date().toLocaleString('pl-PL')}`, message_id: userMsg.id, confidence: 1 });
-    await store.logEvent('memory.saved', { id: mem.id, category: mem.category }, cid);
-    return reply(`Zapisane w pamięci (${mem.category}, jako Twoja deklaracja): „${mem.content}”.`, { cid, kind: 'action', action: { type: 'memory', id: mem.id } });
+  if (intent.type === 'remember' || intent.type === 'learn') {
+    const learn = intent.type === 'learn';
+    const conflict = findContradiction(intent.content);
+    const mem = await store.put('memories', { content: intent.content, category: intent.category, kind: 'deklaracja', status: 'aktywny', source: `${learn ? 'nauka' : 'rozmowa'} ${new Date().toLocaleString('pl-PL')}`, message_id: userMsg.id, confidence: 1, project_id: prefs().activeProject || null });
+    await store.logEvent('memory.saved', { id: mem.id, category: mem.category, learn }, cid);
+    let warn = '';
+    if (conflict) {
+      await store.put('memories', { ...conflict, status: 'do weryfikacji', conflict_with: mem.id });
+      warn = `\nUwaga — to jest sprzeczne z wpisem z ${String(conflict.created_at).slice(0, 10)}: „${conflict.content}”. Nowy wpis obowiązuje, stary oznaczyłem „do weryfikacji”.`;
+    }
+    return reply(`${learn ? 'Nauczyłem się' : 'Zapisane w pamięci'} (${mem.category}, jako Twoja deklaracja): „${mem.content}”.${warn}`, { cid, kind: 'action', action: { type: 'memory', id: mem.id } });
+  }
+
+  if (intent.type === 'forget') {
+    const pool = store.all('memories');
+    const hits = intent.query ? searchMemories(pool, intent.query, { limit: 3 }) : [...pool].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 1);
+    if (!hits.length) return reply(`Nie znalazłem w pamięci nic pasującego do: „${intent.query}”.`, { cid, kind: 'system' });
+    pendingForget = hits[0];
+    return reply(`Usunąć ten wpis z pamięci?\n„${hits[0].content}” — ${String(hits[0].created_at).slice(0, 10)}, ${hits[0].category}, źródło: ${hits[0].source || 'brak'}.\nPowiedz „tak, usuń” albo „nie”.`, { cid, kind: 'confirm' });
+  }
+
+  if (intent.type === 'change') {
+    const pool = store.all('memories').filter((m) => m.status === 'aktywny' && m.kind !== 'korekta');
+    const old = searchMemories(pool, intent.content, { limit: 1 })[0];
+    const mem = await store.put('memories', { content: intent.content, category: old?.category || intent.category, kind: 'deklaracja', status: 'aktywny', source: `zmiana polecenia ${new Date().toLocaleString('pl-PL')}`, supersedes: old?.id || null, confidence: 1, project_id: old?.project_id ?? null });
+    if (old) await store.put('memories', { ...old, status: 'zastąpiony', superseded_by: mem.id });
+    await store.logEvent('memory.changed', { old: old?.id || null, new: mem.id }, cid);
+    return reply(old ? `Zmienione. Było (${String(old.created_at).slice(0, 10)}): „${old.content}”.\nJest: „${mem.content}”. Stary wpis zostaje w historii jako „zastąpiony”.` : `Nie znalazłem wcześniejszego polecenia do zmiany — zapisałem nowe: „${mem.content}”.`, { cid, kind: 'action', action: { type: 'memory', id: mem.id } });
   }
 
   if (intent.type === 'remind') {
@@ -160,15 +216,16 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
     if (!sc) return reply('Widzenie ekranu działa w aplikacji Android po włączeniu: panel boczny ☰ → „ALTER widzi ekran”. Na iPhonie system nie pozwala aplikacjom czytać innych aplikacji — wyślij mi zrzut ekranu.', { cid, kind: 'system' });
     if (!sc.enabled) return reply('Widzenie ekranu jest wyłączone. Włącz je: panel boczny ☰ → „ALTER widzi ekran” → „Włącz w ustawieniach”.', { cid, kind: 'system' });
     if (!sc.text) return reply(`Nie widzę treści ekranu${sc.app ? ` w aplikacji ${sc.app}` : ''}. Otwórz aplikację, dotknij pływającej głowy i zapytaj ponownie.`, { cid, kind: 'system' });
-    screenNote = `\nEKRAN WŁAŚCICIELA (aplikacja: ${sc.app || sc.package}; odczyt sprzed ${Math.round((sc.ageMs || 0) / 1000)} s; pola haseł pominięte). Pomóż mu konkretnie w tym, co tam robi:\n${String(sc.text).slice(0, 6000)}`;
+    screenNote = `\nEKRAN WŁAŚCICIELA (aplikacja: ${sc.app || sc.package}; odczyt sprzed ${Math.round((sc.ageMs || 0) / 1000)} s; pola haseł pominięte). Pomóż mu konkretnie w tym, co tam robi:\n${guardWrap(String(sc.text).slice(0, 6000), 'tekst z ekranu innej aplikacji', 'ekran', cid)}`;
     await store.logEvent('screen.read', { app: sc.package, chars: sc.text.length }, cid);
   }
 
   const brain = activeBrain();
   const mode = modeOverride || p.mode || brain.default_mode || 'enhanced';
+  if (intent.type === 'why') intent.type = 'recall', intent.why = true;
   const query = intent.type === 'recall' ? (intent.query || text) : text;
   const mems = searchMemories(store.all('memories').filter((m) => m.kind !== 'korekta'), query, { limit: intent.type === 'recall' ? 12 : 6 });
-  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), actionsText: agent.actionsPrompt() });
+  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), actionsText: agent.actionsPrompt(), projectText: business.projectContext(p.activeProject), tutorLang: p.tutorLang });
 
   if (intent.type === 'recall' && !keyedProviders().length) {
     if (!mems.length) return reply(`W pamięci nie ma wpisów pasujących do: „${query || text}”.`, { cid, kind: 'recall', sources: [] });
@@ -178,7 +235,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
 
   const msgs = history();
   if (intent.type === 'recall') {
-    msgs[msgs.length - 1] = { role: 'user', content: `${text}\n\n[Odpowiedz WYŁĄCZNIE na podstawie wpisów z sekcji PAMIĘĆ. Przy każdym ustaleniu podaj datę. Jeśli wpisów brak — powiedz to wprost.]` };
+    msgs[msgs.length - 1] = { role: 'user', content: `${text}\n\n[Odpowiedz WYŁĄCZNIE na podstawie wpisów z sekcji PAMIĘĆ. Przy każdym ustaleniu podaj datę i źródło.${intent.why ? ' Wyjaśnij POWÓD decyzji tylko tak, jak wynika z wpisów; jeśli powodu nie zapisano — powiedz to wprost.' : ''} Jeśli wpisów brak — powiedz to wprost.]` };
   }
 
   const tier = intent.type === 'screen' ? 'advanced' : chooseTier(text, mode);
@@ -198,9 +255,29 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
     return reply(r.text, { cid, kind: intent.type === 'recall' ? 'recall' : 'chat', provider: r.provider, model: r.model, tier, sources: mems.map((m) => m.id) });
   } catch (e) {
     if (e.name === 'AbortError') return reply('', { cid, kind: 'aborted' });
+    if (e.code === 'BUDGET') return reply(e.message, { cid, kind: 'system' });
     if (e.code === 'NO_KEYS') return reply('Nie mam jeszcze podłączonego żadnego modelu AI. Wejdź w Mózg → Modele i wklej klucz Gemini (darmowy). Polecenia „zapamiętaj”, „przypomnij mi”, „dodaj zadanie” i „co ustaliliśmy” działają już teraz.', { cid, kind: 'system' });
     return reply(`Nie udało się uzyskać odpowiedzi od modeli: ${e.message}`, { cid, kind: 'error' });
   }
+}
+
+let pendingForget = null;
+
+/** Sprzeczność: ten sam temat (wspólne słowa), ale inne liczby albo zaprzeczenie. */
+export function findContradiction(content, pool = store.all('memories').filter((m) => m.status === 'aktywny')) {
+  const nums = (s) => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).map((x) => x.replace(',', '.'));
+  const neg = (s) => /\b(nie|nigdy|żadn|zadn|not|never)\b/i.test(s);
+  const a = new Set(tok(content).filter((w) => !/^\d/.test(w)));
+  const na = nums(content);
+  for (const m of pool) {
+    const b = tok(m.content).filter((w) => !/^\d/.test(w));
+    const common = b.filter((w) => a.has(w)).length;
+    if (common < 2 || common / Math.max(1, Math.min(a.size, b.length)) < 0.5) continue;
+    const nb = nums(m.content);
+    if (na.length && nb.length && na.join('|') !== nb.join('|')) return m;
+    if (neg(content) !== neg(m.content) && common / Math.max(a.size, b.length) >= 0.6) return m;
+  }
+  return null;
 }
 
 async function createReminder(content, date, cid, messageId) {
@@ -215,13 +292,14 @@ async function createReminder(content, date, cid, messageId) {
 }
 
 async function deepAnalysis({ system, msgs, onDelta, signal, cid, mems }) {
+  checkBudget();
   const keyed = keyedProviders();
   if (keyed.length < 2) {
     const r = await callWithFallback({ tier: 'advanced', system, messages: msgs, onDelta, signal, purpose: 'deep-single', cid, maxTokens: 1800 });
     return reply(`${r.text}\n\n(Druga niezależna opinia niedostępna — podłączony jest tylko jeden dostawca modeli.)`, { cid, kind: 'chat', provider: r.provider, model: r.model, tier: 'advanced', sources: mems.map((m) => m.id) });
   }
   const [pa, pb] = keyed;
-  const run = (provider) => streamChat({ provider, model: modelFor(provider, 'advanced'), key: keys()[provider], system, messages: msgs, signal, maxTokens: 1500 })
+  const run = (provider) => streamChat({ provider, model: modelFor(provider, 'advanced'), key: keyFor(provider), system, messages: msgs, signal, maxTokens: 1500 })
     .then(async (r) => { await logCost(provider, r.model, r.usage, 'deep-opinion', cid); return { ...r, provider }; });
   onDelta('', '', { status: `Analizują: ${PROVIDERS[pa].label} i ${PROVIDERS[pb].label}…` });
   const results = await Promise.allSettled([run(pa), run(pb)]);
@@ -420,7 +498,7 @@ export async function extractKnowledge(text, { signal } = {}) {
   if (!clean) return [];
   if (keyedProviders().length) {
     const sys = 'Wyciągasz z tekstu najważniejsze, konkretne informacje do pamięci osobistego asystenta. Zwracasz WYŁĄCZNIE JSON: {"items":[{"content":"...","category":"..."}]}. Kategorie: ' + ['cele', 'projekty', 'pomysły', 'decyzje', 'obowiązki', 'terminy', 'kontakty', 'ustalenia', 'dokumenty', 'procedury', 'strategie', 'zobowiązania', 'preferencje'].join(', ') + '. Maks. 20 pozycji, każda samodzielnie zrozumiała, z liczbami i nazwami z tekstu. Nie dodawaj niczego, czego nie ma w tekście.';
-    const r = await callWithFallback({ tier: 'economy', system: sys, messages: [{ role: 'user', content: clean.slice(0, 24000) }], signal, purpose: 'knowledge-extract', cid: store.uid(), maxTokens: 2500 });
+    const r = await callWithFallback({ tier: 'economy', system: sys, messages: [{ role: 'user', content: guardWrap(clean.slice(0, 24000), 'wklejony materiał', 'wiedza') }], signal, purpose: 'knowledge-extract', cid: store.uid(), maxTokens: 2500 });
     const m = r.text.match(/\{[\s\S]*\}/);
     if (m) { try { return (JSON.parse(m[0]).items || []).filter((x) => x.content).slice(0, 20); } catch { /* fallback niżej */ } }
   }
@@ -434,4 +512,81 @@ export async function businessChat(pkg, history, { onDelta, signal, lang } = {})
   const system = businessPrompt(pkg) + (lang ? `\nJĘZYK ROZMÓWCY: ${lang} — odpowiadaj w tym języku.` : '');
   const r = await callWithFallback({ tier: 'economy', system, messages: history, onDelta, signal, purpose: 'card-preview', cid: store.uid(), maxTokens: 600 });
   return r;
+}
+
+// ---------- ALTER GLOBAL: rozmowa instancji (mózg biznesowy + kontekst jednej instancji) ----------
+export async function instanceChat(inst, pkg, text, { signal, onDelta } = {}) {
+  const inst$ = await import('./instances.js');
+  const { businessPrompt } = await import('./card.js');
+  if (inst.status !== 'aktywna') throw new Error('Instancja jest zatrzymana.');
+  const hits = detectInjection(text); if (hits.length) await store.logEvent('guard.injection', { source: `instancja ${inst.name}`, hits: hits.length });
+  await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000) });
+  const hist = inst$.messages(inst.id).slice(-16).map((m) => ({ role: m.role, content: m.content }));
+  const system = businessPrompt(pkg) + inst$.instancePrompt(inst);
+  const r = await callWithFallback({ tier: 'economy', system, messages: hist, onDelta, signal, purpose: `instance:${inst.id}`, cid: store.uid(), maxTokens: 700 });
+  let content = r.text;
+  const { conflicts } = await inst$.registerSlots(inst.id, content);
+  if (conflicts.length) content = `${content}\n\n[ALTER: termin ${conflicts.join(', ')} jest już zaproponowany w innej rozmowie — nie potwierdzaj go; właściciel zaproponuje inny.]`;
+  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider });
+  return { text: content, conflicts, provider: r.provider };
+}
+
+/** Tłumaczenie dla właściciela (słabszy angielski — wszystko widzi po polsku). */
+export async function translatePl(text, { signal } = {}) {
+  const r = await callWithFallback({ tier: 'economy', system: 'Przetłumacz na język polski. Zwróć wyłącznie tłumaczenie.', messages: [{ role: 'user', content: String(text).slice(0, 4000) }], signal, purpose: 'translate-pl', cid: store.uid(), maxTokens: 800 });
+  return r.text.trim();
+}
+
+/** Raport z rozmowy instancji po polsku (streszczenie modelu + dane z rejestru). */
+export async function instanceReport(inst, { signal } = {}) {
+  const inst$ = await import('./instances.js');
+  const base = inst$.report(inst.id);
+  if (!keyedProviders().length) return { ...base, summary: null };
+  const tr = inst$.messages(inst.id).map((m) => `${m.role === 'user' ? 'ROZMÓWCA' : 'ALTER'}: ${m.content}`).join('\n').slice(-12000);
+  const r = await callWithFallback({ tier: 'economy', system: 'Streszczasz rozmowę handlową PO POLSKU: kto, czego chce, ilości, ceny, terminy, ustalenia, otwarte kwestie, następny krok. Max 8 punktów. Bez dopisywania faktów.', messages: [{ role: 'user', content: tr || 'brak wiadomości' }], signal, purpose: 'instance-report', cid: store.uid(), maxTokens: 600 });
+  return { ...base, summary: r.text.trim() };
+}
+
+// ---------- ALTER AGENT: plan wieloetapowy ----------
+export async function planTask(goal, { signal } = {}) {
+  const sys = `Jesteś planistą agenta ALTER. Rozbij cel właściciela na 2–8 konkretnych kroków. Zwracasz WYŁĄCZNIE JSON: {"steps":[{"title":"...","action":{"type":"task|note|email|whatsapp|sms|call|calendar|maps|url","title":"","body":"","to":"","phone":"","subject":"","start":"ISO","minutes":30,"place":"","url":""}}]}. Typ „task” = zadanie do zrobienia, „note” = ustalenie do pamięci. Nie wymyślaj adresów ani numerów — zostaw puste. Dziś: ${new Date().toISOString().slice(0, 16)}.`;
+  const r = await callWithFallback({ tier: 'advanced', system: sys, messages: [{ role: 'user', content: String(goal).slice(0, 3000) }], signal, purpose: 'agent-plan', cid: store.uid(), maxTokens: 1500 });
+  const m = r.text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Model nie zwrócił planu.');
+  const steps = (JSON.parse(m[0]).steps || []).slice(0, 8);
+  if (!steps.length) throw new Error('Pusty plan.');
+  return agent.createPlan(goal, steps.map((s) => ({ title: s.title, action: { ...(s.action || {}), title: s.action?.title || s.title } })));
+}
+
+// ---------- ALTER BUSINESS: oferta w kontekście JEDNEGO projektu ----------
+export async function draftOffer(projectId, brief, { signal, onDelta } = {}) {
+  const ctx = business.projectContext(projectId);
+  if (!ctx) throw new Error('Wybierz projekt.');
+  const sys = `Przygotowujesz ofertę handlową w imieniu właściciela. Korzystasz tylko z danych projektu poniżej i z opisu zadania. Nie obiecujesz terminów ani gwarancji, których nie ma w danych; ceny tylko z danych lub jako „do potwierdzenia”. Do partnerów zwracaj się po imieniu, bez tytułów.\n${ctx}`;
+  const r = await callWithFallback({ tier: 'advanced', system: sys, messages: [{ role: 'user', content: brief }], onDelta, signal, purpose: 'offer', cid: store.uid(), maxTokens: 1500 });
+  return r.text;
+}
+
+// ---------- LONGEVITY: analiza posiłku ze zdjęcia (za zgodą: zdjęcie idzie do Gemini lub OpenAI) ----------
+export async function analyzeMeal(bytes, mime = 'image/jpeg', { signal } = {}) {
+  checkBudget();
+  const b64 = btoa(Array.from(new Uint8Array(bytes), (c) => String.fromCharCode(c)).join(''));
+  const prompt = 'Oceń posiłek na zdjęciu. Zwróć WYŁĄCZNIE JSON: {"description":"po polsku, co widać","kcal":liczba,"protein_g":liczba,"carbs_g":liczba,"fat_g":liczba,"fiber_g":liczba,"notes":"1–2 zdania: co dobre, co poprawić (bez diet skrajnych)","confidence":"niska|średnia|wysoka"}. To szacunek, nie pomiar.';
+  const k = keys(); let text = '', provider = '';
+  if (k.gemini) {
+    provider = 'gemini';
+    const model = modelFor('gemini', 'economy');
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': k.gemini }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }], generationConfig: { maxOutputTokens: 600, temperature: 0.2 } }) });
+    if (!res.ok) throw new Error(`Gemini: HTTP ${res.status}`);
+    const j = await res.json(); text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+    await logCost('gemini', model, { input: j.usageMetadata?.promptTokenCount || 0, output: j.usageMetadata?.candidatesTokenCount || 0 }, 'meal-photo', store.uid());
+  } else if (k.openai) {
+    provider = 'openai';
+    const model = modelFor('openai', 'economy');
+    const res = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${k.openai}` }, body: JSON.stringify({ model, max_completion_tokens: 600, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } }] }] }) });
+    if (!res.ok) throw new Error(`OpenAI: HTTP ${res.status}`);
+    const j = await res.json(); text = j.choices?.[0]?.message?.content || '';
+    await logCost('openai', model, { input: j.usage?.prompt_tokens || 0, output: j.usage?.completion_tokens || 0 }, 'meal-photo', store.uid());
+  } else throw Object.assign(new Error('Analiza zdjęć wymaga klucza Gemini (darmowy) albo OpenAI.'), { code: 'NO_KEYS' });
+  const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Model nie zwrócił oceny posiłku.');
+  return { ...JSON.parse(m[0]), provider };
 }

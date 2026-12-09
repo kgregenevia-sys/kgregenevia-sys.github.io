@@ -1,0 +1,62 @@
+# ALTER AI 1.0.0-rc.1 — macierz testów (stan rzeczywisty)
+
+Środowisko: Linux, Chrome (Playwright), Node 24, prawdziwa baza IndexedDB z szyfrowaniem, modele AI jako atrapa sieci
+(brak prawdziwych kluczy w testach), serwer głosu XTTS-v2 uruchomiony naprawdę. **Brak fizycznego telefonu i emulatora Android.**
+Kod aplikacji w przeglądarce = ten sam kod, który jest w APK (WebView).
+
+Zestawy: `npm test` (54 testy: core-10, scanner-10, engines-04, card-server, intents, memory-brain, providers-stream, facegeo),
+`tests/e2e-browser/v10.py` (33/33), `upgrade.py` przez `run_upgrade.sh` (14/14), `v04.py` (21/21, prawdziwy serwer głosu),
+`e2e.py` (24/24), `addons.py` (8/8), `learntest.py` (10/10, wirtualna kamera), `scantest.py` (zdjęcie i emulacja ruchu), `t11.py`.
+
+| Test | Status | Dowód |
+|---|---|---|
+| T01 instalacja Android | **BLOCKED** | brak telefonu/emulatora; APK zbudowany i podpisany (apksigner verify, ten sam certyfikat co 0.4.0) |
+| T02 pierwsze uruchomienie | PASS | v10 [T02] |
+| T03 PIN i blokada | PASS | core-10 T04 (zły PIN odrzucony, blokada/odblokowanie); upgrade.py (odblokowanie po aktualizacji) |
+| T04 zaszyfrowane dane | PASS | core-10 T04 (brak jawnego tekstu w IndexedDB); e2e „dane zaszyfrowane”; samokontrola Bezpieczeństwo |
+| T05 kopia i odzyskanie | PASS | core-10 T05 (wyczyszczenie → import → dane wracają, zły PIN odrzucony); upgrade.py (przywrócenie z pliku w 0.4.0) |
+| T06 aktualizacja z 0.4.0 | PASS (web) | upgrade.py: prawdziwa wersja 0.4.0 → 1.0 w tej samej bazie: pamięć, zadanie, uprawnienia zachowane, migracja 1→2 |
+| T07 skaner twarzy | PASS (emulacja) | scantest: emulowana ruchoma głowa → 5 ujęć geometrii + 4 boki twarzy; zdjęcie → „Nie wykryto ruchu twarzy” |
+| T08 rejestrowanie mimiki | **BLOCKED** | wymaga prawdziwej mimiki człowieka. Emulacja: 4/10 min; nieruchome zdjęcie poprawnie odrzucone 0/10 (wcześniej fałszywie 3/10) |
+| T09 renderowanie 3D | PASS | WebGL (SwiftShader): twarz + głowa + boki z ujęć skanu; test boków (155/158 wierzchołków, ujęcie przednie 0) |
+| T10 lustro na żywo | PASS (kamera wirtualna) | learntest „lustro startuje z kamery”; płynność na telefonie — lista testów fizycznych |
+| T11 nagrywanie głosu | PASS | t11.py: mikrofon (atrapa Chrome) → nagranie zapisane szyfrowane z oceną jakości |
+| T12 synteza głosu | PASS | v04: aplikacja → prawdziwy serwer XTTS → WAV (DE), fallback na głos systemu |
+| T13 synchronizacja ust z mową | **NOT TESTED** (wizualnie) | automatycznie: oś wizemów PL/DE/AR/ZH (engines-04) i sprzężenie zdarzenia mowy z postacią; ocena oka — na telefonie |
+| T14 rozmowa wielojęzyczna | PASS (mechanika) | 4 instancje EN/DE/AR/ZH; wizytówka 6 języków; klon głosu 12 języków. Jakość prawdziwego modelu — po podłączeniu klucza |
+| T15 zmiana modelu AI | PASS | v10 [T15]: ten sam mózg u Gemini i OpenAI |
+| T16 pamięć po zmianie modelu | PASS | v10 [T16]: wpis pamięci obecny w zapytaniu do drugiego dostawcy |
+| T17 fallback modelu | PASS | v10 [T17]: Gemini 503 → OpenAI |
+| T18 pamięć długoterminowa | PASS | core-10 T18/T19; v10 T33 (offline); upgrade.py (pamięć przetrwała aktualizację) |
+| T19 edycja i usuwanie pamięci | PASS | v10 [T19]: zmień polecenie, usuń z potwierdzeniem; ekran Pamięć: edytuj/usuń |
+| T20 agent — zadanie testowe | PASS | v10 [T20]: plan → zadanie utworzone samodzielnie, mail otwarty dopiero po zatwierdzeniu |
+| T21 kontrola autonomii | PASS | core-10 + v10 [T21]: podniesienie wymaga PIN-u, wiadomości zawsze czekają |
+| T22 globalne zatrzymanie | PASS | v10 [T22]; core-10 (kolejka zablokowana wyłącznikiem); instancje zatrzymywane |
+| T23 równoległe sesje | PASS | v10 [T23]: 4 jednoczesne zapytania i odpowiedzi |
+| T24 izolacja sesji | PASS | v10 [T24]: każde zapytanie zawiera tylko własną rozmowę, bez pamięci i mózgu prywatnego; core-10: rejestr terminów blokuje konflikt |
+| T25 wizytówka | PASS (lokalnie) | card-server 16/16; v04 podgląd; publiczny link — DO DECYZJI |
+| T26 zakres informacji wizytówki | PASS | blokada eksportu z marżą; linki z terminem i unieważnieniem; separacja pamięci |
+| T27 moduł zdrowotny | PASS | core-10 + v10 [T27]: trend, poza normą, badania z przypomnieniem, nawyki, CSV, pytania do lekarza |
+| T28 intensywność motywowania | PASS | core-10 (0–10, bez poniżania) + v10 [T28] |
+| T29 moduł edukacyjny | PASS | learntest 10/10; hub „Uczmy się razem”; tryb nauczyciela języka (prompt w engines) |
+| T30 moduły biznesowe | PASS | core-10 (izolacja projektów) + v10 [T30] (projekty, klienci, finanse) |
+| T31 harmonogram zadań | PASS (web) | v10 [T31]; powiadomienia natywne przy zablokowanym ekranie — lista testów fizycznych |
+| T32 integracje | PASS | ekran Integracje (stan rzeczywisty) + prawdziwy test serwera głosu (v04) |
+| T33 bez Internetu | PASS | v10 [T33]: zapamiętaj, zadanie, odczyt pamięci offline |
+| T34 błędy API | PASS | v10 [T34]: oba modele zawodzą → czytelny komunikat |
+| T35 limity kosztów | PASS | core-10 + v10 [T35] |
+| T36 pełna nawigacja | PASS | v10 [T36]: 20 sekcji, każda otwiera ekran |
+| T37 wszystkie przyciski | PASS | v10 [T37]: 0 przycisków bez obsługi na wszystkich ekranach |
+| T38 małe ekrany | PASS | v10 [T38]: 320 px — brak poziomego przewijania |
+| T39 stabilność | PASS (przeglądarka) | v10 [T39]: 3× pełna nawigacja bez błędów |
+| T40 zużycie zasobów | PASS (pamięć JS) | v10 [T40]: 6,6 → 6,9 MB; bateria i temperatura — telefon |
+| T41 ochrona sekretów | PASS | core-10 (maskowanie); samokontrola; skan APK i dist: brak kluczy (SECURITY_REPORT.md) |
+| T42 nieautoryzowana zmiana instrukcji | PASS | core-10 (wykrywanie, oznaczanie danych zewnętrznych); Brain Studio blokuje obejście zasad; serwer wizytówki filtruje wyjście |
+| T43 aktualizacje modułowe | PASS | v10 [T43]: flaga modułu ukrywa/przywraca bez utraty danych |
+| T44 rollback | PASS | core-10 + upgrade.py: przywrócenie danych w 1.0 i praca na 0.4.0 po przywróceniu z pliku |
+| T45 pełna regresja | PASS | wszystkie zestawy powyżej |
+| T46 końcowy build | PASS | APK 1.0.0-rc.1 (versionCode 6) podpisany; RELEASE_MANIFEST.json |
+| T47 spójność i kompletność | PASS | v10 [T47] + T36/T37 |
+
+**Podsumowanie:** 44 PASS, 2 BLOCKED (T01, T08), 1 NOT TESTED (T13 — ocena wizualna). Moduły zablokowane poza macierzą: biometria urządzenia, Health Connect, iOS (kompilacja), synchronizacja.
+Oznaczenie wydania: **Release Candidate** — warunek 1.0.0 (testy na telefonie) niespełniony.

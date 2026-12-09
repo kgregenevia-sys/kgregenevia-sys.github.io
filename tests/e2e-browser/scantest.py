@@ -1,4 +1,6 @@
-import asyncio, time
+import asyncio, time, sys
+SKIP_AFTER = float(sys.argv[1]) if len(sys.argv) > 1 else 3
+LIMIT = float(sys.argv[2]) if len(sys.argv) > 2 else 240
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
@@ -9,21 +11,21 @@ async def main():
         await page.goto("http://localhost:4173/")
         await page.fill("input[placeholder='••••']", "2468"); await page.fill("input[placeholder='powtórz']", "2468")
         await page.click("text=Ustaw PIN i zacznij"); await page.wait_for_selector("header.top", timeout=30000)
-        await page.click("header.top .burger"); await page.click(".drawer >> text=Skaner twarzy i mimiki"); await page.wait_for_timeout(400)
+        await page.click("header.top .burger"); await page.click(".drawer >> text=Skaner twarzy"); await page.wait_for_timeout(400)
         await page.click("text=Rozpocznij skan")
         last=None; since=time.time(); t0=time.time(); seen=[]
-        while time.time()-t0 < 240:
+        while time.time()-t0 < LIMIT:
             await page.wait_for_timeout(500)
             if await page.locator("text=Profil mimiki gotowy").count(): break
-            if await page.locator(".card.err").count(): print("ERR:", await page.inner_text(".card.err")); break
+            if await page.locator(".card.err").count() and not await page.locator("text=Nie wykryto ruchu").count(): print("ERR:", await page.inner_text(".card.err")); break
             instr = await page.locator("main .card div").nth(1).inner_text() if await page.locator("main .card").count() else ""
             if instr != last:
                 last=instr; since=time.time(); seen.append(instr[:40])
-            elif time.time()-since > 3 and "Przeczytaj" not in instr:
+            elif time.time()-since > SKIP_AFTER and "Przeczytaj" not in instr:
                 await page.click("text=Pomiń ten krok"); since=time.time()
         print("kroki:", len(seen)); print(" | ".join(seen[:6]))
         res = await page.inner_text("main")
-        print("WYNIK:", [l for l in res.split("\n") if "Profil" in l or "siła" in l][:4])
+        print("WYNIK:", [l for l in res.split("\n") if "Profil" in l or "siła" in l or "ruchu" in l or "Odrzucone" in l or "•" in l or "Brakujące" in l][:16])
         await page.screenshot(path="/home/claude/alter-private/scan_result.png", full_page=True)
         await page.click("text=Zobacz siebie w 3D"); await page.wait_for_timeout(4000)
         lab = await page.inner_text(".stage .label")

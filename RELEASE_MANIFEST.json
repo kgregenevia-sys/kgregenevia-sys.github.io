@@ -1,0 +1,57 @@
+{
+  "app": "ALTER AI",
+  "version": "1.0.0-rc.1",
+  "channel": "Release Candidate",
+  "date": "2026-12-09",
+  "android": {
+    "package": "pl.matangel.alterai",
+    "versionCode": 6,
+    "versionName": "1.0.0-rc.1",
+    "apk": "ALTER-AI-1.0.0-rc.1.apk",
+    "sha256": "5d25dfd57b87eb62c3485e0d33214cbd388bb3b6473530f3843e8b247cea05de",
+    "signingCertSha256": "ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc",
+    "updatesFrom": [
+      "0.4.0",
+      "0.3.0"
+    ]
+  },
+  "ios": {
+    "project": "ios/App",
+    "marketingVersion": "1.0.0",
+    "build": "BLOCKED — wymaga macOS (prywatne repozytorium GitHub + workflow ios.yml)"
+  },
+  "dataSchema": 2,
+  "coreApi": "1.0",
+  "rollbackPoint": {
+    "tag": "v0.4.0",
+    "bundle": "backup/alter-ai-v0.4.0.bundle",
+    "apk": "backup/ALTER-AI-0.4.0.apk"
+  },
+  "tests": {
+    "unit": "54/54",
+    "e2e_v10": "33/33",
+    "upgrade": "14/14",
+    "v04": "21/21",
+    "e2e": "24/24",
+    "addons": "8/8",
+    "learntest": "10/10",
+    "t11": "1/1",
+    "scanner": "zdjęcie odrzucone 0/10; emulacja ruchu 4/10 + 5 ujęć"
+  },
+  "matrix": {
+    "PASS": 44,
+    "BLOCKED": [
+      "T01",
+      "T08"
+    ],
+    "NOT_TESTED": [
+      "T13"
+    ]
+  },
+  "secretScan": {
+    "dist": 0,
+    "apk": 0,
+    "note": "20 trafień wzorca re_* w APK to nazwy symboli MediaPipe i zasobów Androida — nie klucze"
+  },
+  "sourceFiles": 32
+}
