@@ -108,13 +108,16 @@ async function callWithFallback({ tier, system, messages, onDelta, signal, purpo
  * Główne wejście: tekst właściciela -> odpowiedź.
  * onDelta(delta, fullText) pozwala strumieniować tekst do UI i do syntezy mowy.
  */
-export async function handleInput(text, { onDelta = () => {}, signal, source = 'tekst', getScreen = null } = {}) {
+export async function handleInput(text, { onDelta = () => {}, signal, source = 'tekst', getScreen = null, modeOverride = null } = {}) {
   const cid = store.uid();
   const p = prefs();
   const userMsg = await store.put('messages', { role: 'user', content: text, source });
   await store.logEvent('input', { source, length: text.length }, cid);
 
   if (p.killSwitch) return reply('Agent jest wyłączony wyłącznikiem bezpieczeństwa. Włączysz go w Ustawieniach → Bezpieczeństwo.', { cid, kind: 'system' });
+
+  // Sesja nauki (wywiad): odpowiedzi właściciela trafiają do pamięci jako jego deklaracje
+  if (interview && !/^(zapamiętaj|zapamietaj|przypomnij|dodaj zadanie)/i.test(text.trim())) return interviewAnswer(text, cid);
 
   // Dokończenie przypomnienia bez terminu
   if (pendingReminder) {
@@ -159,7 +162,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   }
 
   const brain = activeBrain();
-  const mode = p.mode || brain.default_mode || 'enhanced';
+  const mode = modeOverride || p.mode || brain.default_mode || 'enhanced';
   const query = intent.type === 'recall' ? (intent.query || text) : text;
   const mems = searchMemories(store.all('memories').filter((m) => m.kind !== 'korekta'), query, { limit: intent.type === 'recall' ? 12 : 6 });
   const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote });
@@ -300,4 +303,82 @@ export async function proposeBrainUpgrade({ signal } = {}) {
   const conf = detectConflicts(Object.values(j.sections || {}).join('\n'));
   if (conf.some((c) => c.severity === 'blokada')) throw new Error(`Propozycja odrzucona przez zabezpieczenia: ${conf.map((c) => c.label).join(', ')}`);
   return { sections: j.sections || {}, rationale: j.rationale || '', benefits: j.expected_benefits || '', risks: j.risks || '', provider: r.provider, model: r.model };
+}
+
+
+// ---------- Nauka: wywiad, w którym ALTER poznaje właściciela ----------
+export const INTERVIEWS = {
+  ja: { title: 'Ja i moje cele', q: [
+    { q: 'Kim jesteś — w jednym, dwóch zdaniach, tak jak chcesz, żebym Cię znał?', cat: 'preferencje', short: 'Kim jestem' },
+    { q: 'Jaki jest Twój najważniejszy cel na najbliższe 12 miesięcy?', cat: 'cele', short: 'Cel na 12 miesięcy' },
+    { q: 'Gdzie chcesz być za 5 lat?', cat: 'cele', short: 'Cel na 5 lat' },
+    { q: 'Co Cię najbardziej napędza do działania?', cat: 'preferencje', short: 'Co mnie napędza' },
+    { q: 'Czego na pewno nie chcesz w swoim życiu?', cat: 'preferencje', short: 'Czego nie chcę' },
+  ] },
+  biznes: { title: 'Mój biznes', q: [
+    { q: 'Jakie biznesy i projekty teraz prowadzisz? Wymień najważniejsze.', cat: 'projekty', short: 'Moje projekty' },
+    { q: 'Który projekt daje teraz największą szansę na realne pieniądze i dlaczego?', cat: 'strategie', short: 'Największa szansa' },
+    { q: 'Jaka jest Twoja zasada przy ustalaniu marży i prowizji?', cat: 'procedury', short: 'Zasada marży' },
+    { q: 'Co najczęściej blokuje Twoje transakcje?', cat: 'błędy', short: 'Co blokuje transakcje' },
+    { q: 'Kto jest Twoim najważniejszym partnerem w interesach i za co go cenisz?', cat: 'kontakty', short: 'Najważniejszy partner' },
+  ] },
+  duch: { title: 'Mój duch i styl', q: [
+    { q: 'Jakie są Twoje 3 najważniejsze wartości?', cat: 'preferencje', short: 'Moje wartości' },
+    { q: 'Z czego w życiu jesteś najbardziej dumny?', cat: 'sukcesy', short: 'Z czego jestem dumny' },
+    { q: 'Co mam Ci powiedzieć, kiedy wątpisz w siebie?', cat: 'preferencje', short: 'Co mówić, gdy wątpię' },
+    { q: 'Jaki jest Twój styl — jak działasz, jak mówisz, jak decydujesz?', cat: 'preferencje', short: 'Mój styl' },
+    { q: 'Czego nie tolerujesz u ludzi i w interesach?', cat: 'preferencje', short: 'Czego nie toleruję' },
+  ] },
+  decyzje: { title: 'Moje decyzje i lekcje', q: [
+    { q: 'Jaką ważną decyzję podjąłeś ostatnio i dlaczego?', cat: 'decyzje', short: 'Ostatnia ważna decyzja' },
+    { q: 'Jaki błąd z przeszłości nie może się powtórzyć?', cat: 'błędy', short: 'Błąd, który się nie powtórzy' },
+    { q: 'Jaką lekcję z interesów chcesz, żebym zawsze pamiętał?', cat: 'procedury', short: 'Lekcja z interesów' },
+    { q: 'Jaki był Twój największy sukces w tym roku?', cat: 'sukcesy', short: 'Sukces tego roku' },
+  ] },
+};
+let interview = null;
+export const interviewState = () => interview && { id: interview.id, i: interview.i, of: INTERVIEWS[interview.id].q.length, saved: interview.saved };
+
+export async function startInterview(id) {
+  const set = INTERVIEWS[id];
+  if (!set) throw new Error('Nieznany temat nauki.');
+  interview = { id, i: 0, saved: 0 };
+  await store.logEvent('learning.started', { topic: id });
+  return reply(`Uczymy się: ${set.title}. Odpowiadaj swobodnie — głosem albo pisząc. Każdą odpowiedź zapiszę w pamięci jako Twoją deklarację. „Pomiń” — następne pytanie, „koniec” — kończymy.\n\nPytanie 1/${set.q.length}: ${set.q[0].q}`, { cid: store.uid(), kind: 'learning' });
+}
+
+async function interviewAnswer(text, cid) {
+  const set = INTERVIEWS[interview.id];
+  const t = text.trim();
+  if (/^(koniec|stop|wystarczy|kończymy|konczymy)(?=$|[\s.,!?])/i.test(t)) return endInterview(cid);
+  const q = set.q[interview.i];
+  let ack = 'Pominięte.';
+  if (!/^(pomiń|pomin|dalej|następne|nastepne|nie wiem)(?=$|[\s.,!?])/i.test(t)) {
+    const mem = await store.put('memories', { content: `${q.short}: ${t}`, category: q.cat, kind: 'deklaracja', status: 'aktywny', source: `nauka: ${set.title}`, confidence: 1 });
+    await store.logEvent('learning.answer_saved', { topic: interview.id, memory: mem.id }, cid);
+    interview.saved++;
+    ack = `Zapisane w pamięci (${q.cat}).`;
+  }
+  interview.i++;
+  if (interview.i >= set.q.length) return endInterview(cid, ack);
+  return reply(`${ack}\n\nPytanie ${interview.i + 1}/${set.q.length}: ${set.q[interview.i].q}`, { cid, kind: 'learning' });
+}
+
+async function endInterview(cid, prefix = '') {
+  const done = interview; interview = null;
+  await store.logEvent('learning.finished', { topic: done.id, saved: done.saved }, cid);
+  return reply(`${prefix ? `${prefix}\n\n` : ''}Koniec nauki „${INTERVIEWS[done.id].title}”. Zapisałem ${done.saved} odpowiedzi — od teraz biorę je pod uwagę w rozmowach. Zobaczysz je w zakładce Pamięć.`, { cid, kind: 'learning' });
+}
+
+// ---------- Nauka: wklejona wiedza -> propozycje wpisów do pamięci ----------
+export async function extractKnowledge(text, { signal } = {}) {
+  const clean = String(text || '').trim();
+  if (!clean) return [];
+  if (keyedProviders().length) {
+    const sys = 'Wyciągasz z tekstu najważniejsze, konkretne informacje do pamięci osobistego asystenta. Zwracasz WYŁĄCZNIE JSON: {"items":[{"content":"...","category":"..."}]}. Kategorie: ' + ['cele', 'projekty', 'pomysły', 'decyzje', 'obowiązki', 'terminy', 'kontakty', 'ustalenia', 'dokumenty', 'procedury', 'strategie', 'zobowiązania', 'preferencje'].join(', ') + '. Maks. 20 pozycji, każda samodzielnie zrozumiała, z liczbami i nazwami z tekstu. Nie dodawaj niczego, czego nie ma w tekście.';
+    const r = await callWithFallback({ tier: 'economy', system: sys, messages: [{ role: 'user', content: clean.slice(0, 24000) }], signal, purpose: 'knowledge-extract', cid: store.uid(), maxTokens: 2500 });
+    const m = r.text.match(/\{[\s\S]*\}/);
+    if (m) { try { return (JSON.parse(m[0]).items || []).filter((x) => x.content).slice(0, 20); } catch { /* fallback niżej */ } }
+  }
+  return clean.split(/\n\s*\n|(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])/).map((x) => x.trim()).filter((x) => x.length > 15).slice(0, 30).map((content) => ({ content, category: 'dokumenty' }));
 }

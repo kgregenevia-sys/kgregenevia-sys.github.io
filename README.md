@@ -4,7 +4,7 @@ Jeden kod klienta (Capacitor) dla **Android**, **iOS** i przeglądarki. Local-fi
 zadania, mózgi, zdjęcia i głos są zaszyfrowane na urządzeniu (AES-GCM, klucz z PIN-u, PBKDF2 310k).
 Repozytorium nie zawiera danych właściciela ani kluczy.
 
-## Stan v0.2.0 (2026-12-09)
+## Stan v0.3.0 (2026-12-09) — pełny rejestr modułów: MODULES.md
 | Warstwa | Stan |
 |---|---|
 | Security Layer | PIN + szyfrowanie, wyłącznik, stop nasłuchu, odłączanie integracji, kopia szyfrowana, usuwanie danych, log zdarzeń |

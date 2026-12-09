@@ -12,16 +12,25 @@ import * as floating from './floating.js';
 import * as identity from './identity.js';
 import { PortraitAvatar, analyzePhoto, bubbleImage } from './avatar.js';
 import { Face3DAvatar } from './face3d.js';
+import * as scanner from './scanner.js';
+import { toPixels } from './facegeo.js';
 import { MODES, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, pickModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.3.0';
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
 // ---------- pomocnicze ----------
+// append/replaceChildren przyjmują też tablice i pomijają null/false (cała klasa błędów „[object HTMLDivElement]” / „null”).
+{
+  const norm = (k) => k.flat(Infinity).filter((x) => x != null && x !== false);
+  const ap = Element.prototype.append, rc = Element.prototype.replaceChildren;
+  Element.prototype.append = function (...k) { return ap.apply(this, norm(k)); };
+  Element.prototype.replaceChildren = function (...k) { return rc.apply(this, norm(k)); };
+}
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -129,35 +138,55 @@ function renderShell() {
 }
 
 // ---------- PANEL BOCZNY Z DODATKAMI ----------
-const ADDONS = [
-  ['growth', '🧠', 'Rozwój mózgu', 'Co mi wkleić, żebym był mądrzejszy; na czym Ci najbardziej zależy'],
-  ['spirit', '✨', 'Mój duch i styl', 'Twoje wartości, mocne strony i prawdziwe sukcesy — na nich buduję Twoją wiarę w siebie'],
-  ['screen', '👁', 'ALTER widzi ekran', 'Pomagam w aplikacji, której właśnie używasz (Android)'],
-  ['avatar3d', '🧑', 'Postać 2.5D / 3D', 'Jak ALTER wygląda w aplikacji'],
-  ['me', '🫧', 'Pływająca głowa i tożsamość', 'Zdjęcia, głos, głowa nad innymi aplikacjami'],
-  ['brain', '✦', 'Mózg i modele AI', 'Instrukcje, wersje, klucze, routing'],
-  ['briefing', '☀', 'Poranny briefing', 'Priorytety na dziś z Twoich zadań'],
-  ['settings', '🔒', 'Bezpieczeństwo i koszty', 'Wyłącznik, kopia, dane, historia'],
+const DRAWER = [
+  ['UCZMY SIĘ RAZEM', [
+    ['learn', '🎓', 'Naucz mnie siebie', 'Kliknij — zadam Ci pytania o Ciebie, Twoje cele, biznes i styl. Każdą odpowiedź zapamiętam.'],
+    ['knowledge', '📥', 'Wklej mi wiedzę', 'Wklej notatki, dokument, artykuł — wyciągnę najważniejsze fakty, pokażę i zapiszę w pamięci.'],
+    ['analyze', '🧩', 'Analizujmy razem', 'Podaj temat lub decyzję — przejdziemy przez cel, fakty, ryzyka i następny krok.'],
+    ['converse', '💬', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk. Mów, dyskutuj, kłóć się ze mną — ja słucham i odpowiadam.'],
+    ['growth', '🌱', 'Rozwój mózgu', 'Pokażę, czego mi brakuje i co mi wkleić, żebym był mądrzejszy. Sam zaproponuję nową wersję mózgu.'],
+  ]],
+  ['MOJA POSTAĆ', [
+    ['scan', '📷', 'Skaner twarzy i mimiki', 'Prowadzę Cię głosem: obroty głowy, 10 Twoich min, mowa. Powstaje Twój prawdziwy profil mimiki.'],
+    ['mirror', '🪞', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo w czasie rzeczywistym.'],
+    ['avatar3d', '🧑', 'Postać 2.5D / 3D', 'Wygląd ALTER: portret albo cała głowa 3D; kadr głowa lub z tułowiem.'],
+    ['me', '🫧', 'Zdjęcia, głos, pływająca głowa', 'Materiały tożsamości i głowa nad innymi aplikacjami.'],
+  ]],
+  ['MÓJ ŚWIAT', [
+    ['spirit', '✨', 'Mój duch i styl', 'Twoje wartości i prawdziwe sukcesy — na nich buduję Twoją wiarę w siebie.'],
+    ['screen', '👁', 'ALTER widzi ekran', 'Pomagam w aplikacji, której właśnie używasz (Android).'],
+    ['briefing', '☀', 'Poranny briefing', 'Priorytety na dziś z Twoich zadań.'],
+  ]],
+  ['SYSTEM', [
+    ['brain', '✦', 'Mózg i modele AI', 'Instrukcje, wersje, klucze, routing.'],
+    ['settings', '🔒', 'Bezpieczeństwo i koszty', 'Wyłącznik, kopia, dane, historia.'],
+  ]],
 ];
 function openDrawer() {
   const close = () => { back.remove(); dr.remove(); };
   const back = h('div', { class: 'drawer-back', onclick: close });
   const av = h('div', { class: 'av' });
   if (ui.photo) av.style.backgroundImage = `url(${ui.photo.src})`;
+  const act = (id) => {
+    close();
+    if (id === 'briefing') { go('talk'); send(briefingRequest('poranny'), 'tekst'); }
+    else if (id === 'converse') { go('talk'); setTimeout(() => { if (!ui.handsFree) toggleHandsFree(); }, 300); }
+    else go(id);
+  };
   const dr = h('div', { class: 'drawer' },
-    h('div', { class: 'who' }, av, h('div', {}, h('div', { style: 'font-weight:650' }, 'ALTER — mój drugi mózg'), h('div', { class: 'muted' }, `Mózg v${engine.activeBrain().version} · ${MODES[prefs().mode || 'enhanced']?.label}`))),
-    h('div', { class: 'muted', style: 'margin:0 4px 8px' }, 'DODATKI'),
-    ADDONS.map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => { close(); if (id === 'briefing') { go('talk'); send(briefingRequest('poranny'), 'tekst'); } else go(id); } }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', {}, t), h('div', { class: 'd' }, d)))),
+    h('div', { class: 'who' }, av, h('div', {}, h('div', { style: 'font-weight:650' }, 'ALTER — mój drugi mózg'), h('div', { class: 'muted' }, `Mózg v${engine.activeBrain().version} · ${MODES[prefs().mode || 'enhanced']?.label} · pamięć: ${store.all('memories').length}`))),
+    DRAWER.map(([sec, items]) => [h('div', { class: 'muted', style: 'margin:10px 4px 4px;letter-spacing:1px' }, sec),
+      items.map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => act(id) }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'd' }, d))))]),
     h('div', { class: 'sep' }),
     h('div', { class: 'muted', style: 'margin:0 4px 6px' }, 'TRYB'),
     h('div', { class: 'seg', style: 'padding:0 4px' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (prefs().mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); close(); renderShell(); } }, v.label))));
   document.body.append(back, dr);
 }
-function go(tab) { ui.tab = tab; renderShell(); }
+function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; ui.tab = tab; renderShell(); }
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
-  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode })[ui.tab](m);
+  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze })[ui.tab](m);
 }
 
 // ---------- ROZMOWA ----------
@@ -181,11 +210,15 @@ function renderTalk(m) {
   const sendBtn = h('button', { class: 'primary', onclick: submit }, '➤');
   m.append(h('div', { class: 'talk' }, stage, chatEl, partialEl, h('div', { class: 'inputbar' }, micBtn, ta, sendBtn)));
   ui.avatar?.stop();
-  const use3d = prefs().avatarMode === '3d' && ui.photo && ui.face?.landmarks;
-  if (use3d) {
-    ui.avatar = new Face3DAvatar(canvas);
+  const want3d = prefs().avatarMode === '3d';
+  if (want3d && ui.profile && ui.scanImg) {
+    ui.avatar = new Face3DAvatar(canvas, { framing: prefs().framing || 'head' });
+    ui.avatar.setFaceFromPixels(ui.scanImg, Float32Array.from(ui.profile.neutral), ui.profile.w, ui.profile.h, ui.profile).catch((e) => toast(`3D: ${e.message}`));
+    label.textContent = `Postać 3D ze skanu · Twoja mimika (${Object.keys(ui.profile.expressions || {}).length} min) · głowa: kształt ogólny`;
+  } else if (want3d && ui.photo && ui.face?.landmarks) {
+    ui.avatar = new Face3DAvatar(canvas, { framing: prefs().framing || 'head' });
     ui.avatar.setFace(ui.photo, ui.face.landmarks).catch((e) => toast(`3D: ${e.message}`));
-    label.textContent = 'Postać 3D wstępna — maska twarzy z jednego zdjęcia (bez tyłu głowy)';
+    label.textContent = 'Postać 3D ze zdjęcia · mimika zastępcza — zrób skan twarzy (panel ☰)';
   } else {
     ui.avatar = new PortraitAvatar(canvas);
     if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
@@ -233,7 +266,7 @@ function cycleMode() {
   setPrefs({ mode: next }).then(() => { statusChip.textContent = MODES[next].label; toast(`Tryb: ${MODES[next].label}`); });
 }
 
-async function send(text, source) {
+async function send(text, source, opts = {}) {
   if (ui.busy) interrupt();
   ui.busy = true;
   const ctrl = new AbortController();
@@ -247,7 +280,7 @@ async function send(text, source) {
   const splitter = voice.sentenceSplitter((s) => speakOn && voice.speak(s, { token }));
   try {
     const res = await engine.handleInput(text, {
-      source, signal: ctrl.signal, getScreen: floating.supported() ? floating.getScreen : null,
+      source, signal: ctrl.signal, getScreen: floating.supported() ? floating.getScreen : null, modeOverride: opts.modeOverride || null,
       onDelta: (d, full, info) => {
         if (info?.status) { ab._body.textContent = info.status; return; }
         if (info?.switching) { ab._body.textContent = `Zmieniam dostawcę (${PROVIDERS[info.switching]?.label} nie odpowiada)…`; return; }
@@ -262,6 +295,12 @@ async function send(text, source) {
     if (res.kind === 'aborted') { ab.remove(); return; }
     const fin = bubble('assistant', res.content, res, res.id);
     ab.replaceWith(fin);
+    if (ui.avatar?.playExpression && res.content) {
+      const c = res.content.toLowerCase();
+      if (/(gratul|brawo|świetn|dobra robota|super|udało|sukces|zapisane)/.test(c)) ui.avatar.playExpression('smile', 0.6, 2200);
+      else if (/(ryzyk|uwaga|ostrzeg|nie rób|problem|błąd)/.test(c)) ui.avatar.playExpression('frown', 0.45, 2000);
+      else if (/\?\s*$/.test(res.content)) ui.avatar.playExpression('brows_up', 0.35, 1500);
+    }
     if (streamed) splitter.flush(); else if (speakOn && res.content) voice.speak(res.content, { token });
     if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
   } catch (e) {
@@ -540,7 +579,14 @@ function renderModels() {
 }
 
 // ---------- JA (tożsamość) ----------
+async function loadScanProfile() {
+  ui.profile = await scanner.loadProfile().catch(() => null);
+  ui.scanImg = null;
+  if (ui.profile?.neutralFrame) { const r = await identity.loadImage(ui.profile.neutralFrame); ui.scanImg = r?.img || null; }
+}
+
 async function loadPrimaryPhoto() {
+  await loadScanProfile();
   const p = identity.photos().find((x) => x.primary) || identity.photos()[0];
   if (!p) { ui.photo = null; ui.face = null; return; }
   const r = await identity.loadImage(p.id);
@@ -757,9 +803,138 @@ async function renderAvatarMode(m) {
     go('talk');
   };
   info.textContent = p ? `Główne zdjęcie: ${p.name || 'zdjęcie'} · ${p.face ? 'twarz wykryta' : 'twarzy nie wykryto'}` : 'Brak zdjęć — dodaj je w zakładce Ja.';
+  const fr = prefs().framing || 'head';
   m.append(h('h2', {}, 'Postać ALTER'),
-    h('div', { class: 'seg' }, h('button', { class: mode === '2.5d' ? 'on' : '', onclick: () => set('2.5d') }, 'Portret 2.5D'), h('button', { class: mode === '3d' ? 'on' : '', onclick: () => set('3d') }, '3D wstępne')), info,
-    h('div', { class: 'card warn' }, h('b', {}, 'Uczciwie: '), '„3D wstępne” to prawdziwa siatka 3D Twojej twarzy (468 punktów) z teksturą z Twojego zdjęcia — obraca się, mruga i porusza żuchwą przy mowie. To przód twarzy z jednego zdjęcia, bez tyłu głowy i włosów. Pełna głowa i sylwetka powstaną ze skanu w aplikacji (wiele ujęć) w kolejnym etapie.'));
+    h('div', { class: 'seg' }, h('button', { class: mode === '2.5d' ? 'on' : '', onclick: () => set('2.5d') }, 'Portret 2.5D'), h('button', { class: mode === '3d' ? 'on' : '', onclick: () => set('3d') }, 'Cała głowa 3D')), info,
+    h('div', { class: 'muted', style: 'margin:10px 0 4px' }, 'Kadr'),
+    h('div', { class: 'seg' }, h('button', { class: fr === 'head' ? 'on' : '', onclick: async () => { await setPrefs({ framing: 'head' }); renderTab(); } }, 'Głowa i szyja'), h('button', { class: fr === 'bust' ? 'on' : '', onclick: async () => { await setPrefs({ framing: 'bust' }); renderTab(); } }, 'Głowa z tułowiem')),
+    h('div', { class: `card ${ui.profile ? 'ok' : 'warn'}`, style: 'margin-top:10px' }, ui.profile ? `Mimika: Twój profil ze skanu (${Object.keys(ui.profile.expressions || {}).length} min + Twój sposób mówienia).` : 'Mimika: zastępcza. Zrób „Skaner twarzy i mimiki” w panelu ☰, a postać będzie grać Twoje prawdziwe miny.'),
+    h('div', { class: 'card warn' }, h('b', {}, 'Uczciwie: '), 'Twarz = prawdziwa siatka 3D (468 punktów) z Twoją teksturą. Czaszka, uszy, szyja i ramiona = kształt dopasowany do wymiarów Twojej twarzy, w kolorach Twoich włosów, skóry i ubrania. Boki i tył głowy nie są jeszcze fotograficzne — do tego potrzebne są Twoje zdjęcia z boku i z tyłu.'));
+}
+
+// ---------- POSTAĆ: skaner twarzy i mimiki ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function scanSpeak(text) { await Promise.race([voice.speak(text), sleep(Math.min(6000, 900 + text.length * 70))]); }
+
+function renderScan(m) {
+  const meta = scanner.latestProfileMeta();
+  const video = h('video', { playsinline: true, muted: true, style: 'width:100%;border-radius:14px;transform:scaleX(-1);background:#000;max-height:46vh;object-fit:cover' });
+  const phase = h('div', { class: 'muted' }), instr = h('div', { style: 'font-size:20px;font-weight:650;margin:6px 0' });
+  const bar = h('div', { style: 'height:6px;background:var(--panel2);border-radius:4px;overflow:hidden' }, h('div', { style: 'height:100%;width:0;background:var(--gold);transition:width .3s' }));
+  const live = h('div', { class: 'muted', style: 'min-height:38px' });
+  const meter = h('div', { style: 'height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin-top:6px' }, h('div', { style: 'height:100%;width:0;background:var(--green)' }));
+  const skip = { current: null }; let curStep = null; let ctrl = null; let stream = null;
+  const panel = h('div', { class: 'card', style: 'display:none' }, phase, instr, bar, h('div', { style: 'height:8px' }), meter, live,
+    h('div', { class: 'small-btns' }, h('button', { onclick: () => { skip.current = curStep; } }, 'Pomiń ten krok'), h('button', { class: 'danger', onclick: () => ctrl?.abort() }, 'Przerwij skan')));
+  const result = h('div');
+  const startBtn = h('button', { class: 'primary', style: 'width:100%', onclick: async () => {
+    startBtn.style.display = 'none'; panel.style.display = 'block'; result.replaceChildren();
+    ctrl = new AbortController();
+    try {
+      stream = await scanner.openCamera(video);
+      await voice.stopAll();
+      const r = await scanner.runScan(video, {
+        signal: ctrl.signal, skip, speak: scanSpeak,
+        onStep: (st) => { curStep = st.step; phase.textContent = st.phase; instr.textContent = st.label; bar.firstChild.style.width = `${Math.round(st.progress * 100)}%`; },
+        onLive: (l) => {
+          if (!l.detected) { live.textContent = 'Nie widzę twarzy — ustaw ją w środku kadru.'; meter.firstChild.style.width = '0'; return; }
+          live.textContent = l.quality?.hint || (l.score != null ? `Siła miny: ${Math.round(Math.min(1, l.score / (l.min || 1)) * 100)}%` : 'Dobrze, trzymaj tak.');
+          meter.firstChild.style.width = `${Math.round(Math.min(1, (l.score ?? (l.quality?.ok ? 1 : 0.3)) / (l.min || 1)) * 100)}%`;
+        },
+      });
+      await scanSpeak('Skan zakończony. Dziękuję.');
+      await loadScanProfile();
+      await setPrefs({ avatarMode: '3d' });
+      result.replaceChildren(h('div', { class: 'card ok' }, h('b', {}, `Profil mimiki gotowy: ${r.expressions}/${r.of} min, ${r.speech} klatek mowy`),
+        h('div', { class: 'muted', style: 'margin:6px 0' }, r.summary.map((x) => `• ${x.label}: siła ${Math.round(x.peak * 100)}%, asymetria uśmiechu L/P ${x.asym.smile.toFixed(2)}`).join('\n')),
+        h('button', { class: 'primary', onclick: () => go('talk') }, 'Zobacz siebie w 3D'), h('button', { style: 'margin-left:8px', onclick: () => go('mirror') }, 'Lustro na żywo')));
+    } catch (e) { result.replaceChildren(h('div', { class: 'card err' }, e.message)); }
+    finally { scanner.closeCamera(stream); panel.style.display = 'none'; startBtn.style.display = 'block'; startBtn.textContent = 'Skanuj ponownie'; }
+  } }, meta ? 'Skanuj ponownie' : 'Rozpocznij skan (ok. 3 minuty)');
+  m.append(h('h2', {}, 'Skaner twarzy i mimiki'),
+    h('div', { class: 'muted' }, 'Ustaw telefon na wysokości twarzy, w dobrym świetle, przodem do okna. Prowadzę Cię głosem: 7 ujęć głowy, 10 Twoich min (uśmiech, śmiech, brwi, mrugnięcie, zdziwienie…) i 8 sekund mowy. Zapisuję prawdziwy kształt każdej Twojej miny — postać 3D będzie je grać zamiast sztucznych ruchów.'),
+    meta ? h('div', { class: 'card ok', style: 'margin-top:10px' }, `Masz profil mimiki z ${fmtDate(meta.created_at)}: ${meta.expressions?.length || 0} min, ${meta.speechFrames || 0} klatek mowy.`) : null,
+    h('div', { style: 'height:10px' }), video, h('div', { style: 'height:10px' }), panel, startBtn, result,
+    h('div', { class: 'card warn', style: 'margin-top:12px' }, h('b', {}, 'Prywatność: '), 'obraz z kamery jest analizowany na telefonie (MediaPipe). Klatki i profil mimiki są szyfrowane Twoim PIN-em i nigdy nie są wysyłane. Kamera ma widoczny podgląd przez cały czas skanu.'));
+}
+
+// ---------- POSTAĆ: lustro na żywo ----------
+function renderMirror(m) {
+  const canvas = h('canvas', { style: 'width:100%;height:52vh;display:block;border-radius:14px;background:radial-gradient(ellipse at 50% 40%, #1e1c17, #0b0c0f 70%)' });
+  const video = h('video', { playsinline: true, muted: true, style: 'width:28%;position:absolute;right:8px;bottom:8px;border-radius:10px;transform:scaleX(-1);border:1px solid var(--line)' });
+  const info = h('div', { class: 'muted', style: 'margin-top:8px' }, 'Naciśnij „Start”. Ruszaj twarzą, uśmiechaj się, unoś brwi, mów — postać powtarza.');
+  let stream = null, stopTrack = null, av = null;
+  const stop = () => { stopTrack?.(); scanner.closeCamera(stream); av?.stop(); stream = null; };
+  const btn = h('button', { class: 'primary', style: 'width:100%;margin-top:10px', onclick: async () => {
+    if (stream) { stop(); btn.textContent = 'Start'; return; }
+    try {
+      stream = await scanner.openCamera(video);
+      av = new Face3DAvatar(canvas, { framing: 'head' });
+      let neutral = ui.profile ? Float32Array.from(ui.profile.neutral) : null;
+      if (ui.profile && ui.scanImg) await av.setFaceFromPixels(ui.scanImg, neutral, ui.profile.w, ui.profile.h, ui.profile);
+      let pending = !neutral;
+      stopTrack = await scanner.liveTracker(video, async (f) => {
+        if (pending) {
+          pending = false;
+          const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext('2d').drawImage(video, 0, 0);
+          const img = new Image(); img.src = c.toDataURL('image/jpeg', 0.9); await img.decode();
+          neutral = f.P; await av.setFaceFromPixels(img, f.P, video.videoWidth, video.videoHeight, null);
+          info.textContent = 'Brak skanu — neutralną twarzą jest pierwsza klatka. Dla pełnej jakości zrób skan.';
+          stopTrack(); stopTrack = await scanner.liveTracker(video, (g) => av.setLive(g.aligned, g.yaw, g.pitch, g.roll), { neutral });
+          return;
+        }
+        if (f.aligned) av.setLive(f.aligned, f.yaw, f.pitch, f.roll);
+      }, { neutral });
+      btn.textContent = 'Stop';
+    } catch (e) { info.textContent = `Kamera: ${e.message}`; stop(); }
+  } }, 'Start');
+  m.append(h('h2', {}, 'Lustro na żywo'), h('div', { style: 'position:relative' }, canvas, video), btn, info);
+  ui.cleanup = stop;
+}
+
+// ---------- UCZMY SIĘ RAZEM ----------
+function renderLearn(m) {
+  m.append(h('h2', {}, 'Naucz mnie siebie'),
+    h('div', { class: 'muted' }, 'Wybierz temat. Zadam Ci kilka pytań — odpowiadaj głosem albo pisząc. Każdą odpowiedź zapiszę w pamięci jako Twoją deklarację i od razu zacznę z niej korzystać.'),
+    h('div', { style: 'height:10px' }),
+    Object.entries(engine.INTERVIEWS).map(([id, set]) => h('div', { class: 'card', style: 'cursor:pointer', onclick: async () => {
+      go('talk');
+      const r = await engine.startInterview(id);
+      chatEl?.append(bubble('assistant', r.content, r, r.id)); if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+      if (!ui.muted) voice.speak(r.content.split('\n').pop(), { token: voice.newSpeechToken() });
+    } }, h('b', {}, `🎓 ${set.title}`), h('div', { class: 'muted' }, `${set.q.length} pytań · kliknij, żeby zacząć`))));
+}
+
+function renderKnowledge(m) {
+  const ta = h('textarea', { placeholder: 'Wklej tutaj notatki, treść dokumentu, artykuł, ustalenia z rozmowy…', style: 'min-height:180px' });
+  const out = h('div');
+  m.append(h('h2', {}, 'Wklej mi wiedzę'),
+    h('div', { class: 'muted' }, 'Wyciągnę najważniejsze fakty. Pokażę Ci listę — zaznaczasz, co zapisać. Zapisuję jako „niezweryfikowane”, dopóki nie oznaczysz, że to fakt.'),
+    h('div', { style: 'height:8px' }), ta,
+    h('button', { class: 'primary', style: 'width:100%;margin-top:8px', onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Analizuję…';
+      try {
+        const items = await engine.extractKnowledge(ta.value);
+        const boxes = items.map((it) => ({ it, cb: h('input', { type: 'checkbox', checked: true, style: 'width:auto' }) }));
+        out.replaceChildren(h('h3', {}, `Do zapisania (${items.length})`),
+          boxes.map(({ it, cb }) => h('label', { class: 'card list-item' }, cb, h('div', { class: 'grow' }, h('span', { class: 'badge' }, it.category), h('div', { class: 't' }, it.content)))),
+          items.length ? h('button', { class: 'primary', style: 'width:100%', onclick: async () => {
+            let n = 0;
+            for (const { it, cb } of boxes) if (cb.checked) { await store.put('memories', { content: it.content, category: MEMORY_CATEGORIES.includes(it.category) ? it.category : 'dokumenty', kind: 'niezweryfikowane', status: 'aktywny', source: `wklejona wiedza ${new Date().toLocaleDateString('pl-PL')}` }); n++; }
+            await store.logEvent('learning.knowledge_saved', { count: n });
+            toast(`Zapisane: ${n} wpisów.`); ta.value = ''; out.replaceChildren();
+          } }, 'Zapisz zaznaczone') : h('div', { class: 'muted' }, 'Nic nie znalazłem.'));
+      } catch (err) { out.replaceChildren(h('div', { class: 'card err' }, err.message)); }
+      e.target.disabled = false; e.target.textContent = 'Wyciągnij wiedzę';
+    } }, 'Wyciągnij wiedzę'), out);
+}
+
+function renderAnalyze(m) {
+  const ta = h('textarea', { placeholder: 'Np. „Czy wchodzić w czosnek 1000 t, czy skupić się na siarce?”' });
+  m.append(h('h2', {}, 'Analizujmy razem'),
+    h('div', { class: 'muted' }, 'Opisz temat albo decyzję. Przejdę z Tobą przez: cel, fakty, czego nie wiemy, możliwości, ryzyka, konsekwencje, błędne założenia, szybszą ścieżkę, weryfikację i następny krok. Gdy masz dwa modele AI — każdy analizuje osobno, a ja porównuję.'),
+    h('div', { style: 'height:8px' }), ta,
+    h('button', { class: 'primary', style: 'width:100%;margin-top:8px', onclick: () => { const t = ta.value.trim(); if (!t) return; go('talk'); send(`Przeanalizujmy razem: ${t}`, 'tekst', { modeOverride: 'deep' }); } }, 'Analizuj'));
 }
 
 // ---------- cykl życia aplikacji ----------

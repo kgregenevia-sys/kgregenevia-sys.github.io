@@ -28,7 +28,7 @@ const ENDINGS = ['owania', 'owanie', 'ami', 'ach', 'ych', 'ich', 'owi', 'ego', '
 
 export function stem(w) {
   let s = w.toLowerCase();
-  if (s.length <= 4) return s;
+  if (s.length <= 4) return s.length === 4 && /[aeiouyąę]$/.test(s) ? s.slice(0, 3) : s; // celu → cel, domu → dom
   for (const e of ENDINGS) {
     if (s.length - e.length >= 4 && s.endsWith(e)) { s = s.slice(0, -e.length); break; }
   }
