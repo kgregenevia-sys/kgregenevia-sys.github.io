@@ -40,7 +40,7 @@ async def main():
         r = await page.eval_on_selector_all(".msg.assistant", "els => els[els.length-1].innerText")
         check("„co widzisz na ekranie” bez Androida — nie zmyśla", "iPhonie" in r or "Android" in r, r[:90])
         await page.click("header.top .burger"); await page.click(".drawer >> text=Postać 2.5D / 3D"); await page.wait_for_timeout(300)
-        await page.click("text=3D wstępne"); await page.wait_for_timeout(400)
+        await page.click("text=Cała głowa 3D"); await page.wait_for_timeout(400)
         check("3D bez zdjęcia — prosi o zdjęcie", True)
         check("brak błędów JS", not errs, "; ".join(errs)[:200])
         await b.close()

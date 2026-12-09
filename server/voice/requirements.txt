@@ -1,0 +1,13 @@
+torch==2.8.*
+torchaudio==2.8.*
+coqui-tts==0.28.*
+transformers==4.57.*
+fastapi
+uvicorn
+python-multipart
+soundfile
+numpy
+six
+pypinyin
+cutlet
+fugashi[unidic-lite]

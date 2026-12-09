@@ -4,6 +4,17 @@ Jeden kod klienta (Capacitor) dla **Android**, **iOS** i przeglądarki. Local-fi
 zadania, mózgi, zdjęcia i głos są zaszyfrowane na urządzeniu (AES-GCM, klucz z PIN-u, PBKDF2 310k).
 Repozytorium nie zawiera danych właściciela ani kluczy.
 
+
+## Nowości 0.4.0
+- **Mój głos (klon)** — ALTER Voice Server (XTTS-v2, open source, 0 zł): Twój głos w 17 językach, automatyczne przejście na głos systemu, rozwój profilu za zgodą (`server/voice`).
+- **Multilingual** — język każdego zdania wykrywany automatycznie; słuch w wybranym języku.
+- **Postać** — boki twarzy z ujęć skanu, wizemy (kształty ust) w 17 językach z Twojego skanu, miny sterowane treścią, skóra i oczy.
+- **Wizytówka AI (moduł 15)** — dwa odseparowane mózgi, eksport pakietu z blokadą danych poufnych, serwer Apps Script (`server/card`), QR.
+- **API Hub** — wymiana modeli, głosu, słuchu i postaci bez przebudowy.
+- **Learning Engine** — Twój styl myślenia, komunikacji, negocjacji i decyzji; do mózgu tylko po akceptacji.
+- **Agent Engine** — e-mail, WhatsApp, SMS, telefon, kalendarz, mapy, zadania: przygotowanie przez ALTER, wykonanie po Twoim kliknięciu; uprawnienia z PIN-em.
+- Testy: `npm test` (37), przeglądarka `tests/e2e-browser` (v04 21, e2e 24, addons 8, learntest 10, scantest). Lista testów na telefonie: `TESTY-TELEFON.md`.
+
 ## Stan v0.3.0 (2026-12-09) — pełny rejestr modułów: MODULES.md
 | Warstwa | Stan |
 |---|---|

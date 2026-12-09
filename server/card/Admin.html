@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:system-ui;background:#0d0c0a;color:#f2ede3;margin:0;padding:14px;max-width:720px}pre{white-space:pre-wrap;background:#17150f;padding:10px;border-radius:10px;max-height:55vh;overflow:auto}input,textarea,button,select{font:inherit;padding:9px;border-radius:10px;border:1px solid #2c281f;background:#17150f;color:#f2ede3}button{background:#c8a96a;color:#0d0c0a;border:0;font-weight:650}.muted{color:#9a927f;font-size:12px}</style>
+</head><body>
+<h3>ALTER — przejęcie rozmowy</h3>
+<div class="muted">Piszesz po polsku. Gość dostaje tłumaczenie na swój język. Gdy przejmujesz rozmowę, ALTER milknie (30 min lub do „Oddaj ALTER”).</div>
+<p><input id="s" placeholder="ID sesji" style="width:100%"></p>
+<pre id="t">—</pre>
+<textarea id="m" rows="3" style="width:100%" placeholder="Twoja wiadomość do gościa"></textarea>
+<p><select id="l"><option value="pl">polski</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">français</option><option value="es">español</option><option value="ar">العربية</option><option value="zh">中文</option></select>
+<button id="go">Wyślij (przejmij)</button> <button id="rel" style="background:#3d5a2c;color:#f2ede3">Oddaj ALTER</button></p>
+<script>
+var TOK = <?= JSON.stringify(token) ?>; document.getElementById('s').value = <?= JSON.stringify(session) ?>;
+function sid(){return document.getElementById('s').value.trim();}
+function refresh(){ if(!sid())return; google.script.run.withSuccessHandler(function(r){document.getElementById('t').textContent=(r.live?'[PRZEJĘTA]\n':'')+(r.transcript||'—');}).ownerView(TOK,sid()); }
+document.getElementById('go').onclick=function(){var m=document.getElementById('m').value.trim(); if(!m)return; google.script.run.withSuccessHandler(function(){document.getElementById('m').value='';refresh();}).ownerSay(TOK,sid(),m,document.getElementById('l').value);};
+document.getElementById('rel').onclick=function(){google.script.run.withSuccessHandler(refresh).ownerRelease(TOK,sid());};
+setInterval(refresh,5000); refresh();
+</script></body></html>

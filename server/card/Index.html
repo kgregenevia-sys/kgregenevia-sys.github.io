@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --bg:#0d0c0a; --card:#17150f; --gold:#c8a96a; --text:#f2ede3; --muted:#9a927f; }
+  * { box-sizing: border-box; } body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; min-height: 100vh; }
+  header { display:flex; gap:12px; align-items:center; }
+  .emblem { width:64px; height:64px; border-radius:50%; border:2px solid var(--gold); display:grid; place-items:center; font-size:30px; color:var(--gold); font-weight:700; transition: transform .08s; }
+  .emblem.talk { box-shadow: 0 0 0 6px rgba(200,169,106,.15); }
+  h1 { font-size:18px; margin:0; } .sub { color: var(--muted); font-size:13px; }
+  .badge { display:inline-block; margin-top:4px; font-size:11px; letter-spacing:.5px; color:#0d0c0a; background:var(--gold); border-radius:10px; padding:2px 8px; }
+  select, input, textarea, button { font: inherit; color: var(--text); background: var(--card); border:1px solid #2c281f; border-radius:10px; padding:9px 11px; }
+  button.primary { background: var(--gold); color:#0d0c0a; border:0; font-weight:650; }
+  #chat { flex:1; overflow-y:auto; margin:12px 0; display:flex; flex-direction:column; gap:8px; min-height:280px; }
+  .msg { max-width: 86%; padding:9px 12px; border-radius:14px; line-height:1.4; white-space: pre-wrap; }
+  .me { align-self: flex-end; background:#2a2416; } .ai { align-self:flex-start; background: var(--card); border:1px solid #2c281f; } .owner { align-self:flex-start; background:#1f2a1a; border:1px solid #3d5a2c; }
+  .bar { display:flex; gap:8px; } .bar input { flex:1; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; } .tabs button { font-size:13px; padding:6px 10px; }
+  .panel { background: var(--card); border:1px solid #2c281f; border-radius:12px; padding:12px; margin-top:10px; display:none; } .panel.on { display:block; }
+  .offer { border-bottom:1px solid #2c281f; padding:8px 0; } .offer:last-child { border:0; }
+  .slot { margin:4px; } .muted { color: var(--muted); font-size:12px; } a { color: var(--gold); }
+  .mic.on { background:#7a2a20; }
+  [dir=rtl] .me { align-self:flex-start; } [dir=rtl] .ai, [dir=rtl] .owner { align-self:flex-end; }
+</style>
+</head>
+<body>
+<div class="wrap" id="root">
+  <header>
+    <div class="emblem" id="emb">A</div>
+    <div style="flex:1">
+      <h1 id="name"></h1><div class="sub" id="company"></div><span class="badge" id="badge"></span>
+    </div>
+    <select id="lang" aria-label="language"></select>
+  </header>
+  <div id="chat"></div>
+  <div class="bar">
+    <button class="mic" id="mic" title="mic">🎙</button>
+    <input id="inp" autocomplete="off">
+    <button class="primary" id="send">➤</button>
+  </div>
+  <div class="tabs">
+    <button data-p="offers" id="tOffers"></button><button data-p="docs" id="tDocs"></button><button data-p="meet" id="tMeet"></button><button data-p="contact" id="tContact"></button>
+    <label class="muted" style="align-self:center"><input type="checkbox" id="voice" style="width:auto"> <span id="tVoice"></span></label>
+  </div>
+  <div class="panel" id="offers"></div>
+  <div class="panel" id="docs"></div>
+  <div class="panel" id="meet"><div id="slots"></div></div>
+  <div class="panel" id="contact">
+    <input id="cName" style="width:100%;margin-bottom:6px"><input id="cCompany" style="width:100%;margin-bottom:6px">
+    <input id="cEmail" type="email" style="width:100%;margin-bottom:6px"><input id="cPhone" style="width:100%;margin-bottom:6px">
+    <label class="muted"><input type="checkbox" id="cConsent" style="width:auto"> <span id="tConsent"></span></label>
+    <button class="primary" id="cSend" style="width:100%;margin-top:8px"></button>
+  </div>
+  <div class="muted" style="margin-top:10px" id="foot"></div>
+</div>
+<script>
+var PUB = <?!= publicJson ?>;
+var L = {
+  pl: { badge:'Autoryzowany przedstawiciel AI', ph:'Napisz wiadomość…', offers:'Oferta', docs:'Dokumenty', meet:'Umów spotkanie', contact:'Zostaw kontakt', voice:'czytaj na głos', consent:'Zgadzam się na kontakt w sprawie mojego zapytania.', send:'Wyślij', name:'Imię i nazwisko', company:'Firma', email:'E-mail', phone:'Telefon (opcjonalnie)', thanks:'Dziękuję! {o} otrzyma Twoje zapytanie.', booked:'Termin wstępnie zarezerwowany. Potwierdzenie prześle {o}.', none:'Brak wolnych terminów — zostaw kontakt.', foot:'Rozmawiasz z AI. Ostateczne ustalenia potwierdza {o}.', hello:'Dzień dobry! Jestem cyfrowym przedstawicielem AI {o}. W czym mogę pomóc?', ownerTag:'{o} (na żywo)', busy:'Chwileczkę…', err:'Błąd połączenia — spróbuj ponownie.' },
+  en: { badge:'Authorized AI representative', ph:'Type a message…', offers:'Offer', docs:'Documents', meet:'Book a meeting', contact:'Leave contact', voice:'read aloud', consent:'I agree to be contacted about my enquiry.', send:'Send', name:'Full name', company:'Company', email:'E-mail', phone:'Phone (optional)', thanks:'Thank you! {o} will receive your enquiry.', booked:'Slot provisionally reserved. {o} will send the confirmation.', none:'No free slots — please leave your contact.', foot:'You are talking to an AI. Final arrangements are confirmed by {o}.', hello:'Hello! I am the AI digital representative of {o}. How can I help?', ownerTag:'{o} (live)', busy:'One moment…', err:'Connection error — please try again.' },
+  de: { badge:'Autorisierter KI-Vertreter', ph:'Nachricht schreiben…', offers:'Angebot', docs:'Dokumente', meet:'Termin buchen', contact:'Kontakt hinterlassen', voice:'vorlesen', consent:'Ich bin mit einer Kontaktaufnahme zu meiner Anfrage einverstanden.', send:'Senden', name:'Vor- und Nachname', company:'Firma', email:'E-Mail', phone:'Telefon (optional)', thanks:'Danke! {o} erhält Ihre Anfrage.', booked:'Termin vorläufig reserviert. {o} sendet die Bestätigung.', none:'Keine freien Termine — bitte Kontakt hinterlassen.', foot:'Sie sprechen mit einer KI. Verbindliche Absprachen bestätigt {o}.', hello:'Guten Tag! Ich bin der digitale KI-Vertreter von {o}. Wie kann ich helfen?', ownerTag:'{o} (live)', busy:'Einen Moment…', err:'Verbindungsfehler — bitte erneut versuchen.' },
+  fr: { badge:'Représentant IA autorisé', ph:'Écrivez un message…', offers:'Offre', docs:'Documents', meet:'Prendre rendez-vous', contact:'Laisser un contact', voice:'lire à voix haute', consent:"J'accepte d'être contacté au sujet de ma demande.", send:'Envoyer', name:'Nom complet', company:'Société', email:'E-mail', phone:'Téléphone (facultatif)', thanks:'Merci ! {o} recevra votre demande.', booked:'Créneau réservé provisoirement. {o} enverra la confirmation.', none:'Aucun créneau libre — laissez vos coordonnées.', foot:'Vous parlez à une IA. Les engagements sont confirmés par {o}.', hello:'Bonjour ! Je suis le représentant numérique IA de {o}. Comment puis-je vous aider ?', ownerTag:'{o} (en direct)', busy:'Un instant…', err:'Erreur de connexion — réessayez.' },
+  es: { badge:'Representante de IA autorizado', ph:'Escriba un mensaje…', offers:'Oferta', docs:'Documentos', meet:'Reservar reunión', contact:'Dejar contacto', voice:'leer en voz alta', consent:'Acepto ser contactado sobre mi consulta.', send:'Enviar', name:'Nombre completo', company:'Empresa', email:'E-mail', phone:'Teléfono (opcional)', thanks:'¡Gracias! {o} recibirá su consulta.', booked:'Hora reservada provisionalmente. {o} enviará la confirmación.', none:'No hay horas libres — deje su contacto.', foot:'Está hablando con una IA. Los acuerdos los confirma {o}.', hello:'¡Hola! Soy el representante digital de IA de {o}. ¿En qué puedo ayudarle?', ownerTag:'{o} (en directo)', busy:'Un momento…', err:'Error de conexión — inténtelo de nuevo.' },
+  ar: { badge:'ممثل ذكاء اصطناعي معتمد', ph:'اكتب رسالة…', offers:'العرض', docs:'المستندات', meet:'حجز اجتماع', contact:'اترك بيانات الاتصال', voice:'قراءة بصوت عالٍ', consent:'أوافق على التواصل بخصوص طلبي.', send:'إرسال', name:'الاسم الكامل', company:'الشركة', email:'البريد الإلكتروني', phone:'الهاتف (اختياري)', thanks:'شكرًا! سيستلم {o} طلبك.', booked:'تم الحجز المبدئي. سيرسل {o} التأكيد.', none:'لا توجد مواعيد متاحة — اترك بياناتك.', foot:'أنت تتحدث مع ذكاء اصطناعي. يؤكد {o} أي اتفاق نهائي.', hello:'مرحبًا! أنا الممثل الرقمي بالذكاء الاصطناعي لـ {o}. كيف يمكنني المساعدة؟', ownerTag:'{o} (مباشر)', busy:'لحظة…', err:'خطأ في الاتصال — حاول مرة أخرى.' },
+  zh: { badge:'授权AI代表', ph:'输入消息…', offers:'产品与服务', docs:'文件', meet:'预约会议', contact:'留下联系方式', voice:'朗读', consent:'我同意就我的咨询与我联系。', send:'发送', name:'姓名', company:'公司', email:'电子邮箱', phone:'电话（可选）', thanks:'谢谢！{o}将收到您的咨询。', booked:'已初步预约。{o}将发送确认。', none:'暂无空闲时段——请留下联系方式。', foot:'您正在与AI对话。最终安排由{o}确认。', hello:'您好！我是{o}的AI数字代表。有什么可以帮您？', ownerTag:'{o}（在线）', busy:'请稍候…', err:'连接错误——请重试。' },
+};
+var BCP = { pl:'pl-PL', en:'en-GB', de:'de-DE', fr:'fr-FR', es:'es-ES', it:'it-IT', cs:'cs-CZ', uk:'uk-UA', ru:'ru-RU', tr:'tr-TR', ar:'ar-SA', zh:'zh-CN', ja:'ja-JP', ko:'ko-KR', pt:'pt-PT', nl:'nl-NL', hu:'hu-HU', hi:'hi-IN' };
+var NAMES = { pl:'Polski', en:'English', de:'Deutsch', fr:'Français', es:'Español', it:'Italiano', cs:'Čeština', uk:'Українська', ru:'Русский', tr:'Türkçe', ar:'العربية', zh:'中文', ja:'日本語', ko:'한국어', pt:'Português', nl:'Nederlands', hu:'Magyar', hi:'हिन्दी' };
+var session = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/[^A-Za-z0-9]/g, '').slice(0, 32);
+var lang = (navigator.language || 'en').slice(0, 2); if (!L[lang]) lang = 'en';
+var forced = 'auto', since = 0, $ = function (id) { return document.getElementById(id); };
+var O = PUB.owner.name;
+function tr(k) { return ((L[lang] || L.en)[k] || L.en[k]).replace('{o}', O); }
+function add(cls, text) { var d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text; $('chat').appendChild(d); $('chat').scrollTop = 1e9; return d; }
+function applyLang() {
+  document.documentElement.lang = lang; $('root').dir = lang === 'ar' ? 'rtl' : 'ltr';
+  $('name').textContent = O; $('company').textContent = [PUB.owner.company, PUB.owner.role].filter(Boolean).join(' · ');
+  $('badge').textContent = tr('badge'); $('inp').placeholder = tr('ph'); $('tOffers').textContent = tr('offers'); $('tDocs').textContent = tr('docs');
+  $('tMeet').textContent = tr('meet'); $('tContact').textContent = tr('contact'); $('tVoice').textContent = tr('voice'); $('tConsent').textContent = tr('consent');
+  $('cSend').textContent = tr('send'); $('cName').placeholder = tr('name'); $('cCompany').placeholder = tr('company'); $('cEmail').placeholder = tr('email'); $('cPhone').placeholder = tr('phone');
+  $('foot').textContent = tr('foot');
+}
+function say(text) {
+  if (!$('voice').checked || !('speechSynthesis' in window)) return;
+  var u = new SpeechSynthesisUtterance(text); u.lang = BCP[lang] || 'en-GB';
+  u.onboundary = function () { $('emb').style.transform = 'scale(' + (1 + Math.random() * 0.08) + ')'; };
+  u.onstart = function () { $('emb').classList.add('talk'); }; u.onend = function () { $('emb').classList.remove('talk'); $('emb').style.transform = ''; };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function send() {
+  var t = $('inp').value.trim(); if (!t) return; $('inp').value = ''; add('me', t);
+  var wait = add('ai', tr('busy'));
+  google.script.run.withSuccessHandler(function (r) {
+    if (r && r.lang && L[r.lang] && forced === 'auto' && r.lang !== lang) { lang = r.lang; applyLang(); }
+    if (r && r.reply) { wait.textContent = r.reply; say(r.reply); } else if (r && r.paused) { wait.remove(); } else { wait.textContent = tr('err'); }
+  }).withFailureHandler(function () { wait.textContent = tr('err'); }).chat(session, t, forced);
+}
+function panels(id) { ['offers','docs','meet','contact'].forEach(function (p) { $(p).classList.toggle('on', p === id && !$(p).classList.contains('on')); }); if (id === 'meet') loadSlots(); }
+function loadSlots() {
+  $('slots').textContent = tr('busy');
+  google.script.run.withSuccessHandler(function (s) {
+    $('slots').innerHTML = ''; if (!s.length) { $('slots').textContent = tr('none'); return; }
+    s.forEach(function (x) { var b = document.createElement('button'); b.className = 'slot'; b.textContent = x.label; b.onclick = function () { book(x.start); }; $('slots').appendChild(b); });
+  }).slots();
+}
+function contactData() { return { name: $('cName').value, company: $('cCompany').value, email: $('cEmail').value, phone: $('cPhone').value, consent: $('cConsent').checked, lang: lang, need: '' }; }
+function book(start) {
+  var d = contactData(); if (!d.consent || !d.email) { panels('contact'); return; }
+  google.script.run.withSuccessHandler(function (r) { add('ai', r.ok ? tr('booked') : tr('err')); }).book(session, start, d);
+}
+$('cSend').onclick = function () {
+  var d = contactData(); if (!d.consent) { $('tConsent').style.color = '#e07a5f'; return; }
+  google.script.run.withSuccessHandler(function (r) { add('ai', r.ok ? tr('thanks') : tr('err')); if (r.ok) panels(''); }).lead(session, d);
+};
+// mikrofon: rozpoznawanie mowy przeglądarki (bez instalacji)
+var Rec = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null;
+$('mic').onclick = function () {
+  if (!Rec) return; if (rec) { rec.stop(); return; }
+  rec = new Rec(); rec.lang = BCP[lang] || 'en-GB'; rec.interimResults = true;
+  $('mic').classList.add('on');
+  rec.onresult = function (e) { $('inp').value = Array.from(e.results).map(function (r) { return r[0].transcript; }).join(' '); };
+  rec.onend = function () { $('mic').classList.remove('on'); rec = null; if ($('inp').value.trim()) send(); };
+  rec.start();
+};
+$('send').onclick = send; $('inp').onkeydown = function (e) { if (e.key === 'Enter') send(); };
+document.querySelectorAll('.tabs button').forEach(function (b) { b.onclick = function () { panels(b.getAttribute('data-p')); }; });
+var sel = $('lang'); var o0 = document.createElement('option'); o0.value = 'auto'; o0.textContent = '🌐 auto'; sel.appendChild(o0);
+(PUB.languages || []).forEach(function (l) { var o = document.createElement('option'); o.value = l; o.textContent = NAMES[l] || l; sel.appendChild(o); });
+sel.onchange = function () { forced = sel.value; if (forced !== 'auto') { lang = L[forced] ? forced : lang; } applyLang(); };
+// oferta i dokumenty — tylko pakiet publiczny
+(PUB.offers || []).forEach(function (o) { var d = document.createElement('div'); d.className = 'offer'; d.innerHTML = '<b></b><div class="muted"></div><div></div>'; d.children[0].textContent = o.title; d.children[1].textContent = o.public_price || ''; d.children[2].textContent = o.description; $('offers').appendChild(d); });
+(PUB.docs || []).forEach(function (x) { var a = document.createElement('a'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '📄 ' + x.title; $('docs').appendChild(a); $('docs').appendChild(document.createElement('br')); });
+if (!PUB.booking || !PUB.booking.enabled) $('tMeet').style.display = 'none';
+// przejęcie rozmowy przez właściciela
+setInterval(function () {
+  google.script.run.withSuccessHandler(function (r) { (r.msgs || []).forEach(function (m) { since = Math.max(since, m.t); var d = add('owner', m.text); d.title = tr('ownerTag'); say(m.text); }); }).poll(session, since);
+}, 5000);
+applyLang(); add('ai', tr('hello'));
+</script>
+</body>
+</html>

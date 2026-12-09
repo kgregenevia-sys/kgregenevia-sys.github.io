@@ -3,6 +3,9 @@ import * as store from './store.js';
 import { detectIntent, parseWhen, formatDatePL } from './intents.js';
 import { searchMemories, memoriesForPrompt } from './memory.js';
 import { DEFAULT_BRAIN, composeSystemPrompt } from './brains.js';
+import { streamFilter, stripTags } from './emotion.js';
+import * as agent from './agent.js';
+import * as learning from './learning.js';
 import { streamChat, estimateCost, DEFAULT_PRICES, PROVIDERS } from './providers.js';
 import * as notify from './notify.js';
 
@@ -165,7 +168,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   const mode = modeOverride || p.mode || brain.default_mode || 'enhanced';
   const query = intent.type === 'recall' ? (intent.query || text) : text;
   const mems = searchMemories(store.all('memories').filter((m) => m.kind !== 'korekta'), query, { limit: intent.type === 'recall' ? 12 : 6 });
-  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote });
+  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), actionsText: agent.actionsPrompt() });
 
   if (intent.type === 'recall' && !keyedProviders().length) {
     if (!mems.length) return reply(`W pamięci nie ma wpisów pasujących do: „${query || text}”.`, { cid, kind: 'recall', sources: [] });
@@ -179,9 +182,19 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   }
 
   const tier = intent.type === 'screen' ? 'advanced' : chooseTier(text, mode);
+  // znaczniki emocji [[emocja:…]] -> mimika postaci; z tekstu (ekran, mowa, historia) są usuwane
+  const ef = streamFilter((v, kind) => onDelta('', null, kind === 'akcja' ? { action: v } : { emotion: v }));
+  let shown = '';
+  const onD = (d, full, info) => {
+    if (info) { if (info.switching) shown = ''; return onDelta(d, full, info); }
+    const c = ef.push(d || ''); if (!c) return;
+    shown += c; onDelta(c, shown);
+  };
+  const flushTags = () => { const rest = ef.flush(); if (rest) { shown += rest; onDelta(rest, shown); } };
   try {
-    if (tier === 'multi') return await deepAnalysis({ system, msgs, onDelta, signal, cid, mems });
-    const r = await callWithFallback({ tier, system, messages: msgs, onDelta, signal, purpose: intent.type === 'recall' ? 'recall' : 'chat', cid });
+    if (tier === 'multi') { const out = await deepAnalysis({ system, msgs, onDelta: onD, signal, cid, mems }); flushTags(); return out; }
+    const r = await callWithFallback({ tier, system, messages: msgs, onDelta: onD, signal, purpose: intent.type === 'recall' ? 'recall' : 'chat', cid });
+    flushTags();
     return reply(r.text, { cid, kind: intent.type === 'recall' ? 'recall' : 'chat', provider: r.provider, model: r.model, tier, sources: mems.map((m) => m.id) });
   } catch (e) {
     if (e.name === 'AbortError') return reply('', { cid, kind: 'aborted' });
@@ -221,8 +234,11 @@ async function deepAnalysis({ system, msgs, onDelta, signal, cid, mems }) {
   return reply(final.text, { cid, kind: 'chat', provider: final.provider, model: final.model, tier: 'multi', opinions: ok.map((r) => ({ provider: r.provider, model: r.model })), sources: mems.map((m) => m.id) });
 }
 
-async function reply(content, meta) {
-  if (!content) return { content: '', ...meta };
+async function reply(raw, meta) {
+  const { text: content, tags, actions } = stripTags(raw);
+  if (!content.trim() && !actions.length) return { content: '', ...meta };
+  if (tags.length) meta = { ...meta, emotions: tags };
+  if (actions.length) meta = { ...meta, actions: actions.map(agent.normalize).filter(Boolean) };
   const msg = await store.put('messages', { role: 'assistant', content, meta });
   return { id: msg.id, content, ...meta };
 }
@@ -306,8 +322,36 @@ export async function proposeBrainUpgrade({ signal } = {}) {
 }
 
 
+/** Learning Engine: propozycja profilu stylu (myślenie, komunikacja, negocjacje, decyzje) — do akceptacji właściciela. */
+export async function proposeStyle({ signal } = {}) {
+  const cid = store.uid();
+  const stats = learning.observedStats();
+  const { own, decl } = learning.proposalMaterial();
+  if (!own && !decl) throw new Error('Za mało materiału — porozmawiaj ze mną albo przejdź naukę „Jak negocjuję”.');
+  const sys = 'Jesteś analitykiem stylu właściciela agenta ALTER. Opisujesz wyłącznie to, co wynika z jego wypowiedzi. Bez diagnoz psychologicznych, bez ocen osobowości, bez pochlebstw. Zwracasz WYŁĄCZNIE poprawny JSON.';
+  const prompt = `OBSERWACJE LICZBOWE:\n${learning.statsSummary(stats)}\n\nJEGO WYPOWIEDZI:\n${own || 'brak'}\n\nJEGO DEKLARACJE Z NAUKI:\n${decl || 'brak'}\n\nOpisz jego styl w 4 wymiarach, każdy 2–5 krótkich, konkretnych reguł w 1. osobie („Mówię krótko…”), tylko gdy są dowody. Zwróć JSON: {"profile":{"komunikacja":[],"negocjacje":[],"decyzje":[],"myslenie":[]},"evidence":"na czym oparto (cytaty skrótowo)","gaps":"czego jeszcze nie wiadomo"}`;
+  const r = await callWithFallback({ tier: 'advanced', system: sys, messages: [{ role: 'user', content: prompt }], signal, purpose: 'style-learning', cid, maxTokens: 1800 });
+  const m = r.text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('Model nie zwrócił poprawnej propozycji.');
+  const j = JSON.parse(m[0]);
+  const text = Object.values(j.profile || {}).flat().join('\n');
+  const conf = detectConflicts(text);
+  if (conf.some((c) => c.severity === 'blokada')) throw new Error(`Propozycja odrzucona przez zabezpieczenia: ${conf.map((c) => c.label).join(', ')}`);
+  const proposal = { profile: j.profile || {}, evidence: j.evidence || '', gaps: j.gaps || '', stats, provider: r.provider, model: r.model };
+  await learning.saveProposal(proposal);
+  return proposal;
+}
+
 // ---------- Nauka: wywiad, w którym ALTER poznaje właściciela ----------
 export const INTERVIEWS = {
+  negocjacje: { title: 'Jak negocjuję i decyduję', q: [
+    { q: 'Jak zaczynasz rozmowę z nowym kontrahentem — co mówisz w pierwszych zdaniach?', cat: 'strategie', short: 'Otwarcie negocjacji' },
+    { q: 'Kiedy mówisz „nie” i odchodzisz od stołu? Podaj swój próg.', cat: 'strategie', short: 'Kiedy odchodzę od stołu' },
+    { q: 'Jak reagujesz, gdy druga strona naciska na cenę albo termin?', cat: 'strategie', short: 'Reakcja na nacisk' },
+    { q: 'Co musisz wiedzieć, zanim podejmiesz decyzję o transakcji?', cat: 'procedury', short: 'Warunki decyzji' },
+    { q: 'Opisz jedną negocjację, z której jesteś najbardziej dumny — co zadziałało?', cat: 'sukcesy', short: 'Najlepsza negocjacja' },
+    { q: 'Jak piszesz do partnerów zagranicznych — formalnie czy po imieniu, krótko czy szczegółowo?', cat: 'preferencje', short: 'Styl pisania do partnerów' },
+  ] },
   ja: { title: 'Ja i moje cele', q: [
     { q: 'Kim jesteś — w jednym, dwóch zdaniach, tak jak chcesz, żebym Cię znał?', cat: 'preferencje', short: 'Kim jestem' },
     { q: 'Jaki jest Twój najważniejszy cel na najbliższe 12 miesięcy?', cat: 'cele', short: 'Cel na 12 miesięcy' },
@@ -381,4 +425,13 @@ export async function extractKnowledge(text, { signal } = {}) {
     if (m) { try { return (JSON.parse(m[0]).items || []).filter((x) => x.content).slice(0, 20); } catch { /* fallback niżej */ } }
   }
   return clean.split(/\n\s*\n|(?<=[.!?])\s+(?=[A-ZĄĆĘŁŃÓŚŹŻ])/).map((x) => x.trim()).filter((x) => x.length > 15).slice(0, 30).map((content) => ({ content, category: 'dokumenty' }));
+}
+
+// ---------- Moduł 15: lokalny podgląd mózgu biznesowego ----------
+/** Rozmowa z mózgiem BIZNESOWYM: dostaje tylko pakiet publiczny (bez pamięci, zadań, stylu, kluczy w treści). */
+export async function businessChat(pkg, history, { onDelta, signal, lang } = {}) {
+  const { businessPrompt } = await import('./card.js');
+  const system = businessPrompt(pkg) + (lang ? `\nJĘZYK ROZMÓWCY: ${lang} — odpowiadaj w tym języku.` : '');
+  const r = await callWithFallback({ tier: 'economy', system, messages: history, onDelta, signal, purpose: 'card-preview', cid: store.uid(), maxTokens: 600 });
+  return r;
 }

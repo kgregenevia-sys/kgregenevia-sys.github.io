@@ -7,6 +7,7 @@
 // • Lustro na żywo: postać powtarza Twoją twarz z kamery w czasie rzeczywistym.
 import * as THREE from 'three';
 import { toPixels, dequantize, FACE_OVAL } from './facegeo.js';
+import { weightsAt, opennessAt } from './visemes.js';
 
 let TRIS = null;
 async function triangles() {
@@ -143,16 +144,87 @@ export class Face3DAvatar {
     this.geo = geo;
     const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
     this.group.clear();
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, metalness: 0 }));
+    // skóra: lekki połysk + rozproszenie czerwieni pod powierzchnią (sheen) zamiast plastikowego wyglądu
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.62, metalness: 0, sheen: 0.35, sheenRoughness: 0.8, sheenColor: new THREE.Color(0xd9876a), clearcoat: 0.04, clearcoatRoughness: 0.6 }));
     this.mesh.renderOrder = 2;
     this.group.add(this.mesh);
     this.buildHead(img, P);
+    this.frontP = P; this.frontWH = [W, H]; this.sides = [];
+    this.buildEyes();
     // parametry zastępczej żuchwy
     const y = (i) => pos[i * 3 + 1], x = (i) => pos[i * 3];
     this.lipY = (y(13) + y(14)) / 2; this.chinY = y(152); this.mouthX = (x(61) + x(291)) / 2;
     this.jawHalf = Math.abs(x(172) - x(397)) / 2 || 0.6; this.mouthW = Math.abs(x(291) - x(61));
     this.loadProfile(profile);
     this.start();
+  }
+
+
+  /** Odblaski w oczach — żywe spojrzenie zamiast matowych oczodołów. */
+  buildEyes() {
+    this.glints = [RING_EYE_L, RING_EYE_R].map((ring) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.011, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthTest: false }));
+      m.renderOrder = 6; m.userData.ring = ring; this.group.add(m); return m;
+    });
+  }
+  updateEyes(pos) {
+    for (const g of this.glints || []) {
+      const r = g.userData.ring; let x = 0, y = 0, z = 0, top = -1e9, bot = 1e9;
+      for (const i of r) { x += pos[i * 3]; y += pos[i * 3 + 1]; z = Math.max(z, pos[i * 3 + 2]); }
+      for (const i of r) { top = Math.max(top, pos[i * 3 + 1]); bot = Math.min(bot, pos[i * 3 + 1]); }
+      g.position.set(x / r.length + 0.012, y / r.length + 0.01, z + 0.004);
+      g.visible = top - bot > 0.018; // zamknięte powieki = bez odblasku
+    }
+  }
+
+  /**
+   * Boki twarzy z Twoich zdjęć z boku (skan: lewo/prawo). Każde zdjęcie nakładane tylko tam, gdzie widzi
+   * powierzchnię lepiej niż zdjęcie z przodu (porównanie skrótu perspektywicznego trójkątów) — bez szwów.
+   */
+  addSideViews(views = []) {
+    if (!this.geo || !this.frontP) return 0;
+    for (const s of this.sides) { this.group.remove(s); s.geometry.dispose(); s.material.map?.dispose(); s.material.dispose(); }
+    this.sides = [];
+    const F = this.frontP, idx = this.geo.index.array;
+    const area = (P, a, b, c) => ((P[b * 3] - P[a * 3]) * (P[c * 3 + 1] - P[a * 3 + 1]) - (P[c * 3] - P[a * 3]) * (P[b * 3 + 1] - P[a * 3 + 1])) / 2;
+    const hgt = (P) => Math.hypot(P[10 * 3] - P[152 * 3], P[10 * 3 + 1] - P[152 * 3 + 1]);
+    for (const v of views) {
+      const S = v.P; if (!S || S.length < N * 3) continue;
+      const k = (hgt(F) / hgt(S)) ** 2; // skala obrazu (wysokość twarzy nie zależy od obrotu)
+      const acc = new Float32Array(N), cnt = new Float32Array(N);
+      for (let t = 0; t < idx.length; t += 3) {
+        const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+        const af = area(F, a, b, c), as = area(S, a, b, c) * k;
+        // ten sam kierunek obiegu = trójkąt widoczny; stosunek > 1 = bok widzi go lepiej
+        const ratio = Math.sign(af) === Math.sign(as) && Math.abs(af) > 1e-6 ? Math.abs(as) / Math.abs(af) : 0;
+        const w = Math.max(0, Math.min(1, (ratio - 1.15) / 0.6));
+        for (const i of [a, b, c]) { acc[i] += w; cnt[i]++; }
+      }
+      const col = new Float32Array(N * 4), uv = new Float32Array(N * 2);
+      let used = 0, sx = 0;
+      for (let i = 0; i < N; i++) {
+        const w = cnt[i] ? acc[i] / cnt[i] : 0; if (w > 0.05) { used++; sx += this.base[i * 3]; }
+        col.set([1, 1, 1, w], i * 4);
+        uv[i * 2] = S[i * 3] / v.W; uv[i * 2 + 1] = 1 - S[i * 3 + 1] / v.H;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', this.geo.attributes.position); // wspólne wierzchołki = mimika działa też na bokach
+      g.setAttribute('normal', this.geo.attributes.normal);
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+      g.setIndex(this.geo.index);
+      const tex = new THREE.Texture(v.img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+      const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, roughness: 0.62, sheen: 0.35, sheenRoughness: 0.8, sheenColor: new THREE.Color(0xd9876a) }));
+      m.renderOrder = 3; this.group.add(m); this.sides.push(m);
+      v.used = used; v.meanX = used ? sx / used : 0;
+    }
+    return this.sides.length;
+  }
+
+  /** Mowa z wizemami: oś czasu kształtów ust zsynchronizowana z dźwiękiem (Twoje kształty ze skanu). */
+  speakVisemes(timeline, t0 = performance.now(), durationMs = null) {
+    if (!timeline?.length) { this.vis = null; return; }
+    this.vis = { tl: timeline, t0, end: t0 + (durationMs ?? timeline[timeline.length - 1].t1) };
   }
 
   toMesh(P) {
@@ -335,8 +407,16 @@ export class Face3DAvatar {
           this.mouthTarget = Math.max(this.mouthTarget * 0.92, syl);
         } else this.mouthTarget *= 0.85;
         this.mouth += (this.mouthTarget - this.mouth) * 0.35;
-        const sf = (this.speaking || this.audioLevel != null) ? this.speechFrame(now) : null;
-        if (sf) {
+        const vt = this.vis && now >= this.vis.t0 - 60 && now <= this.vis.end + 120 ? now - this.vis.t0 : null;
+        const vw = vt != null ? weightsAt(this.vis.tl, vt) : null;
+        const sf = !vw && (this.speaking || this.audioLevel != null) ? this.speechFrame(now) : null;
+        if (vw) {
+          // głośność dźwięku moduluje siłę kształtu (ciche sylaby = mniejsze otwarcie)
+          const amp = this.audioLevel != null ? Math.min(1.25, 0.45 + this.audioLevel * 1.1) : 1;
+          let usedMorph = false;
+          for (const [id, w] of Object.entries(vw)) { const m = this.morphs?.[id]; if (!m || !w) continue; usedMorph = true; const k = w * amp; for (let i = 0; i < pos.length; i++) pos[i] += m[i] * k; }
+          if (!usedMorph) { this.mouth = opennessAt(this.vis.tl, vt) * amp; if (this.mouth > 0.02) this.fallbackJaw(pos); }
+        } else if (sf) {
           const k = this.audioLevel != null ? Math.min(1.3, this.audioLevel * 1.3) : 1;
           for (let i = 0; i < pos.length; i++) pos[i] += sf[i] * k;
         } else if (this.mouth > 0.02 && !this.morphs?.jaw_open) {
@@ -366,6 +446,7 @@ export class Face3DAvatar {
       this.geo.attributes.position.needsUpdate = true;
       this.geo.computeVertexNormals();
       this.syncSkull(pos);
+      this.updateEyes(pos);
       const s = 1 + 0.006 * Math.sin(t * 2 * Math.PI / 4.2);
       this.group.scale.set(s, s, s);
     }

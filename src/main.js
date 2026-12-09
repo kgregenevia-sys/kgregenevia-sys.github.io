@@ -18,8 +18,16 @@ import { MODES, detectConflicts, diffLines, brainToText, parseBrainText } from '
 import { PROVIDERS, listModels, pickModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
+import * as apihub from './apihub.js';
+import { LANGS } from './lang.js';
+import { visemeTimeline } from './visemes.js';
+import { resolve as resolveEmotion, guessEmotion } from './emotion.js';
+import * as agent from './agent.js';
+import * as learning from './learning.js';
+import * as cardM from './card.js';
+import QRCode from 'qrcode';
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
@@ -115,7 +123,7 @@ async function restoreFromBackup() {
 
 async function afterUnlock() {
   await engine.ensureDefaults();
-  voice.configure({ rate: prefs().voiceRate || 1.0 });
+  voice.configure({ rate: prefs().voiceRate || 1.0, lang: LANGS[apihub.hub().sttLang || 'pl']?.bcp || 'pl-PL' });
   await notify.init(onNotification);
   await notify.createChannel();
   const re = await notify.rescheduleAll(store.all('tasks'));
@@ -145,20 +153,25 @@ const DRAWER = [
     ['analyze', '🧩', 'Analizujmy razem', 'Podaj temat lub decyzję — przejdziemy przez cel, fakty, ryzyka i następny krok.'],
     ['converse', '💬', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk. Mów, dyskutuj, kłóć się ze mną — ja słucham i odpowiadam.'],
     ['growth', '🌱', 'Rozwój mózgu', 'Pokażę, czego mi brakuje i co mi wkleić, żebym był mądrzejszy. Sam zaproponuję nową wersję mózgu.'],
+    ['style', '🧠', 'Mój styl myślenia', 'Uczę się, jak myślisz, mówisz, negocjujesz i decydujesz. Do mózgu wchodzi tylko to, co zatwierdzisz.'],
   ]],
   ['MOJA POSTAĆ', [
     ['scan', '📷', 'Skaner twarzy i mimiki', 'Prowadzę Cię głosem: obroty głowy, 10 Twoich min, mowa. Powstaje Twój prawdziwy profil mimiki.'],
     ['mirror', '🪞', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo w czasie rzeczywistym.'],
     ['avatar3d', '🧑', 'Postać 2.5D / 3D', 'Wygląd ALTER: portret albo cała głowa 3D; kadr głowa lub z tułowiem.'],
     ['me', '🫧', 'Zdjęcia, głos, pływająca głowa', 'Materiały tożsamości i głowa nad innymi aplikacjami.'],
+    ['apihub', '🗣', 'Mój głos (klon)', 'ALTER mówi Twoim głosem w 17 językach — przez Twój serwer głosu. Test i konfiguracja.'],
   ]],
   ['MÓJ ŚWIAT', [
     ['spirit', '✨', 'Mój duch i styl', 'Twoje wartości i prawdziwe sukcesy — na nich buduję Twoją wiarę w siebie.'],
     ['screen', '👁', 'ALTER widzi ekran', 'Pomagam w aplikacji, której właśnie używasz (Android).'],
     ['briefing', '☀', 'Poranny briefing', 'Priorytety na dziś z Twoich zadań.'],
+    ['agent', '⚡', 'Agent — działania', 'Maile, WhatsApp, SMS, telefon, kalendarz, nawigacja. Ja przygotowuję, Ty zatwierdzasz jednym kliknięciem.'],
+    ['card', '🌍', 'Wizytówka AI (moduł 15)', 'Twój przedstawiciel dla klientów w wielu językach. Ty decydujesz, co wolno mu pokazać.'],
   ]],
   ['SYSTEM', [
     ['brain', '✦', 'Mózg i modele AI', 'Instrukcje, wersje, klucze, routing.'],
+    ['apihub', '🔌', 'API Hub — silniki', 'Wymiana modeli, głosu, słuchu i postaci bez przebudowy aplikacji.'],
     ['settings', '🔒', 'Bezpieczeństwo i koszty', 'Wyłącznik, kopia, dane, historia.'],
   ]],
 ];
@@ -186,7 +199,7 @@ function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = nul
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
-  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze })[ui.tab](m);
+  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard })[ui.tab](m);
 }
 
 // ---------- ROZMOWA ----------
@@ -213,7 +226,8 @@ function renderTalk(m) {
   const want3d = prefs().avatarMode === '3d';
   if (want3d && ui.profile && ui.scanImg) {
     ui.avatar = new Face3DAvatar(canvas, { framing: prefs().framing || 'head' });
-    ui.avatar.setFaceFromPixels(ui.scanImg, Float32Array.from(ui.profile.neutral), ui.profile.w, ui.profile.h, ui.profile).catch((e) => toast(`3D: ${e.message}`));
+    const av3 = ui.avatar;
+    av3.setFaceFromPixels(ui.scanImg, Float32Array.from(ui.profile.neutral), ui.profile.w, ui.profile.h, ui.profile).then(() => applySideViews(av3)).then((n) => { if (n) label.textContent = label.textContent.replace('głowa: kształt ogólny', `boki twarzy: ${n} ujęcia ze skanu`); }).catch((e) => toast(`3D: ${e.message}`));
     label.textContent = `Postać 3D ze skanu · Twoja mimika (${Object.keys(ui.profile.expressions || {}).length} min) · głowa: kształt ogólny`;
   } else if (want3d && ui.photo && ui.face?.landmarks) {
     ui.avatar = new Face3DAvatar(canvas, { framing: prefs().framing || 'head' });
@@ -243,6 +257,7 @@ function bubble(role, text, meta = {}, id = null) {
     }
     el.append(h('div', { class: 'meta' }, parts));
   }
+  if (role === 'assistant' && meta?.actions?.length) el.append(meta.actions.map((a) => actionCard(a)));
   el._body = body;
   return el;
 }
@@ -276,12 +291,14 @@ async function send(text, source, opts = {}) {
   if (ui.tab === 'talk' && chatEl) { chatEl.append(ab); chatEl.scrollTop = chatEl.scrollHeight; }
   const speakOn = !ui.muted && (source === 'głos' || prefs().autoSpeak);
   const token = voice.newSpeechToken();
-  let streamed = false;
+  let streamed = false, emoted = false;
   const splitter = voice.sentenceSplitter((s) => speakOn && voice.speak(s, { token }));
   try {
     const res = await engine.handleInput(text, {
       source, signal: ctrl.signal, getScreen: floating.supported() ? floating.getScreen : null, modeOverride: opts.modeOverride || null,
       onDelta: (d, full, info) => {
+        if (info?.emotion) { playEmotion(info.emotion); emoted = true; return; }
+        if (info?.action) return;
         if (info?.status) { ab._body.textContent = info.status; return; }
         if (info?.switching) { ab._body.textContent = `Zmieniam dostawcę (${PROVIDERS[info.switching]?.label} nie odpowiada)…`; return; }
         if (!d) return;
@@ -295,12 +312,7 @@ async function send(text, source, opts = {}) {
     if (res.kind === 'aborted') { ab.remove(); return; }
     const fin = bubble('assistant', res.content, res, res.id);
     ab.replaceWith(fin);
-    if (ui.avatar?.playExpression && res.content) {
-      const c = res.content.toLowerCase();
-      if (/(gratul|brawo|świetn|dobra robota|super|udało|sukces|zapisane)/.test(c)) ui.avatar.playExpression('smile', 0.6, 2200);
-      else if (/(ryzyk|uwaga|ostrzeg|nie rób|problem|błąd)/.test(c)) ui.avatar.playExpression('frown', 0.45, 2000);
-      else if (/\?\s*$/.test(res.content)) ui.avatar.playExpression('brows_up', 0.35, 1500);
-    }
+    if (!emoted && !res.emotions?.length && res.content) { const g = guessEmotion(res.content); if (g) playEmotion(g); }
     if (streamed) splitter.flush(); else if (speakOn && res.content) voice.speak(res.content, { token });
     if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
   } catch (e) {
@@ -347,6 +359,9 @@ function maybeListenAgain(delay = 400) {
 }
 
 function onVoiceState(s) {
+  if (s.level !== undefined && s.utterance === undefined && s.partial === undefined && !s.word) { ui.avatar?.setAudioLevel?.(s.level); return; }
+  if (s.utterance) ui.avatar?.speakVisemes?.(visemeTimeline(s.utterance.text, s.utterance.lang, s.utterance.durationMs), performance.now(), s.utterance.durationMs);
+  if (s.voiceFallback) toast(`Twój głos chwilowo niedostępny (${s.voiceFallback}) — mówię głosem systemu.`);
   if (micEl) { micEl.textContent = s.listening ? '● słucham' : 'mikrofon wył.'; micEl.classList.toggle('on', s.listening); }
   micBtn?.classList.toggle('on', s.listening);
   if (partialEl) partialEl.textContent = s.partial || '';
@@ -871,7 +886,7 @@ function renderMirror(m) {
       stream = await scanner.openCamera(video);
       av = new Face3DAvatar(canvas, { framing: 'head' });
       let neutral = ui.profile ? Float32Array.from(ui.profile.neutral) : null;
-      if (ui.profile && ui.scanImg) await av.setFaceFromPixels(ui.scanImg, neutral, ui.profile.w, ui.profile.h, ui.profile);
+      if (ui.profile && ui.scanImg) { await av.setFaceFromPixels(ui.scanImg, neutral, ui.profile.w, ui.profile.h, ui.profile); await applySideViews(av); }
       let pending = !neutral;
       stopTrack = await scanner.liveTracker(video, async (f) => {
         if (pending) {
@@ -947,3 +962,205 @@ if (Capacitor.isNativePlatform()) {
 }
 
 boot().catch((e) => { $app.textContent = `Błąd startu: ${e.message}`; });
+
+// =====================================================================
+// v0.4.0 — mimika z treści, akcje agenta, boki twarzy, API Hub, styl, agent, wizytówka
+// =====================================================================
+function playEmotion(name) {
+  const e = resolveEmotion(name);
+  if (e && ui.avatar?.playExpression) ui.avatar.playExpression(e.expr, e.w, e.ms);
+}
+
+async function applySideViews(av) {
+  const fr = ui.profile?.frames || {};
+  const views = [];
+  for (const k of ['left', 'right', 'up', 'down']) {
+    if (!fr[k]) continue;
+    const r = await identity.loadImage(fr[k]).catch(() => null);
+    if (r?.meta?.landmarks?.length) views.push({ img: r.img, P: Float32Array.from(r.meta.landmarks), W: r.meta.w, H: r.meta.h, side: k });
+  }
+  if (views.length && av?.addSideViews) av.addSideViews(views);
+  return views.length;
+}
+
+function openExternal(url) { if (Capacitor.isNativePlatform()) location.href = url; else window.open(url, '_blank', 'noopener'); }
+
+function askPin(title) {
+  return new Promise((res) => {
+    const inp = h('input', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: 'PIN', autocomplete: 'off' });
+    const back = h('div', { class: 'drawer-back' });
+    const box = h('div', { class: 'card', style: 'position:fixed;left:16px;right:16px;top:30%;z-index:60' }, h('b', {}, title), h('div', { style: 'height:8px' }), inp,
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: () => { back.remove(); box.remove(); res(null); } }, 'Anuluj'), h('button', { class: 'primary', onclick: () => { back.remove(); box.remove(); res(inp.value); } }, 'Potwierdź')));
+    document.body.append(back, box); inp.focus();
+  });
+}
+
+function actionCard(a) {
+  const d = agent.describe(a);
+  const allowed = agent.permissions()[a.type];
+  const status = h('div', { class: 'muted' });
+  const btn = h('button', { class: 'primary', disabled: !allowed || d.missing.length ? true : undefined, onclick: async () => {
+    try {
+      await agent.execute(a, {
+        open: async (url) => openExternal(url),
+        share: async ({ text }) => (Capacitor.isNativePlatform() ? Share.share({ text }) : navigator.clipboard?.writeText(text)),
+        addTask: async (title, start) => { const t = await store.put('tasks', { title, remind_at: start || null, status: start ? 'zaplanowane' : 'otwarte', importance: 2, kind: start ? 'przypomnienie' : 'zadanie' }); if (start) await notify.scheduleTask(t); return t; },
+      });
+      status.textContent = a.type === 'task' ? 'Zadanie dodane.' : 'Otworzone w aplikacji — sprawdź i wyślij/zatwierdź tam.';
+      btn.disabled = true;
+    } catch (e) { status.textContent = e.message; }
+  } }, allowed ? 'Zatwierdź i wykonaj' : 'Brak uprawnienia');
+  return h('div', { class: 'card', style: 'margin-top:8px;border-color:#c8a96a55' }, h('b', {}, d.title), h('div', { style: 'white-space:pre-wrap;margin:6px 0' }, d.lines.join('\n')),
+    d.missing.length ? h('div', { class: 'muted' }, `Brakuje: ${d.missing.join(', ')} — uzupełnij w rozmowie albo w Agent → Działania.`) : null, btn, status);
+}
+
+// ---------- API HUB ----------
+function renderApiHub(m) {
+  const hb = apihub.hub();
+  const vc = apihub.engineConfig('alter-voice');
+  const out = h('div', { class: 'muted', style: 'margin-top:6px;white-space:pre-wrap' });
+  const url = h('input', { placeholder: 'https://…  (adres Twojego serwera głosu)', value: vc.url || '' });
+  const tok = h('input', { type: 'password', placeholder: vc.token ? 'token zapisany (wklej nowy, aby zmienić)' : 'token dostępu serwera', autocomplete: 'off' });
+  const ttsSel = h('select', {}, apihub.ENGINES.filter((e) => e.type === 'tts').map((e) => h('option', { value: e.id, ...(hb.active.tts === e.id ? { selected: true } : {}) }, e.label)));
+  const langSel = h('select', {}, h('option', { value: 'auto' }, '🌐 automatycznie (język wypowiedzi)'), Object.entries(LANGS).map(([k, v]) => h('option', { value: k, ...(hb.lang === k ? { selected: true } : {}) }, `${v.flag} ${v.label}`)));
+  const sttSel = h('select', {}, Object.entries(LANGS).map(([k, v]) => h('option', { value: k, ...((hb.sttLang || 'pl') === k ? { selected: true } : {}) }, `${v.flag} ${v.label}`)));
+  const testLang = h('select', {}, Object.entries(LANGS).map(([k, v]) => h('option', { value: k }, `${v.flag} ${v.label}`)));
+  const SAMPLE = { pl: 'Cześć, tu ALTER. Mówię Twoim głosem.', en: 'Hello, this is ALTER speaking in your voice.', de: 'Guten Tag, hier spricht ALTER mit Ihrer Stimme.', fr: 'Bonjour, ici ALTER, avec votre voix.', es: 'Hola, soy ALTER y hablo con tu voz.', it: 'Ciao, sono ALTER e parlo con la tua voce.', ar: 'مرحبا، أنا ألتر وأتحدث بصوتك.', zh: '你好，我是ALTER，用你的声音说话。', ru: 'Привет, это ALTER, я говорю твоим голосом.', ja: 'こんにちは、ALTERです。あなたの声で話しています。' };
+  const save = async () => {
+    await apihub.setEngineConfig('alter-voice', { url: url.value.trim(), ...(tok.value ? { token: tok.value.trim() } : {}) });
+    await apihub.setHub({ active: { tts: ttsSel.value }, lang: langSel.value, sttLang: sttSel.value });
+    voice.configure({ lang: LANGS[sttSel.value].bcp });
+    tok.value = ''; toast('Zapisano silniki.');
+  };
+  const voices = store.all('media').filter((x) => x.kind === 'voice');
+  m.append(h('h2', {}, 'API Hub — silniki'),
+    h('div', { class: 'muted' }, 'Tu wymieniasz silniki bez przebudowy aplikacji. Klucze i tokeny są tylko w zaszyfrowanym magazynie telefonu; wizytówka (moduł 15) ma osobny serwer z własnym kluczem.'),
+    h('div', { class: 'card' }, h('b', {}, '🗣 Głos ALTER'), h('div', { style: 'height:6px' }), ttsSel,
+      h('div', { class: 'muted', style: 'margin:8px 0 4px' }, 'Mój głos — ALTER Voice Server (klon, 17 języków, 0 zł: Twój serwer lub prywatny Hugging Face Space). Gdy serwer nie odpowiada, ALTER sam przechodzi na głos systemu.'),
+      url, h('div', { style: 'height:6px' }), tok,
+      h('div', { class: 'muted', style: 'margin:8px 0 4px' }, 'Język mowy'), langSel,
+      h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { class: 'primary', onclick: save }, 'Zapisz'),
+        h('button', { onclick: async () => { await save(); out.textContent = 'Sprawdzam…'; const r = await apihub.voiceServerHealth(); out.textContent = r.ok ? `✓ Serwer działa · silnik ${r.engine} · licencja ${r.license}\nPróbki: ${r.samples} (${r.seconds} s) · języki: ${r.languages.length}` : `✗ ${r.reason}`; } }, 'Sprawdź serwer')),
+      h('div', { class: 'row', style: 'margin-top:8px' }, testLang, h('button', { onclick: async () => { await save(); voice.speak(SAMPLE[testLang.value] || SAMPLE.en, { token: voice.newSpeechToken(), lang: testLang.value }); } }, '▶ Powiedz próbkę')),
+      out),
+    h('div', { class: 'card' }, h('b', {}, '➕ Rozwój profilu głosu (za Twoją zgodą)'),
+      h('div', { class: 'muted', style: 'margin:4px 0 8px' }, 'Wysyłam wybrane nagranie WYŁĄCZNIE na Twój serwer głosu. Serwer czyści szum i ciszę, wyrównuje głośność i dołącza je do profilu — klon brzmi coraz bardziej jak Ty. Nic nie trafia do repozytorium ani do publicznej wizytówki.'),
+      voices.length ? voices.map((v) => h('div', { class: 'row list-item' }, h('div', { class: 'grow' }, `${v.name || v.text?.slice(0, 40) || 'nagranie'} · ${Math.round(v.duration || 0)} s`),
+        h('button', { onclick: async (e) => {
+          if (!confirm('Zgoda: wysłać to nagranie Twojego głosu na Twój serwer głosu, aby rozwinąć klon?')) return;
+          e.target.disabled = true; e.target.textContent = 'Wysyłam…';
+          try { const r = await apihub.enrollVoice(await store.readMedia(v.id), v.mime || 'audio/ogg', 'glos'); e.target.textContent = `✓ +${r.added_seconds} s (razem ${r.seconds} s)`; } catch (er) { e.target.textContent = 'Błąd'; toast(er.message); e.target.disabled = false; }
+        } }, 'Dodaj do klonu'))) : h('div', { class: 'muted' }, 'Brak nagrań. Nagraj głos w zakładce „Ja”.')),
+    h('div', { class: 'card' }, h('b', {}, '👂 Słuch (rozpoznawanie mowy)'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Język, w którym mówisz do ALTER.'), sttSel),
+    h('div', { class: 'card' }, h('b', {}, '✦ Modele (mózg)'), Object.entries(PROVIDERS).map(([k, p]) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.label), h('span', { class: `badge ${engine.keys()[k] ? 'green' : ''}` }, engine.keys()[k] ? 'klucz ✓' : 'brak klucza'))),
+      h('button', { style: 'margin-top:8px', onclick: () => go('brain') }, 'Klucze i routing →')),
+    h('div', { class: 'card' }, h('b', {}, '🧑 Postać'), h('div', { class: 'muted' }, `${prefs().avatarMode === '3d' ? 'ALTER 3D' : 'Portret 2.5D'} · wizemy (kształty ust) w 17 językach · Twoje miny ze skanu sterowane treścią rozmowy.`), h('button', { style: 'margin-top:8px', onclick: () => go('avatar3d') }, 'Wygląd postaci →')));
+}
+
+// ---------- LEARNING ENGINE ----------
+function renderStyle(m) {
+  const st = learning.observedStats();
+  const prof = learning.styleProfile();
+  const prop = learning.pendingProposal();
+  const box = h('div');
+  m.append(h('h2', {}, 'Mój styl myślenia'),
+    h('div', { class: 'muted' }, 'Uczę się, jak myślisz, komunikujesz się, negocjujesz i decydujesz. Najpierw liczę obserwacje z Twoich wiadomości (lokalnie, bez sieci), potem proponuję opis stylu. Do mózgu trafia WYŁĄCZNIE to, co zatwierdzisz — każda wersja ma historię i cofnięcie.'),
+    h('div', { class: 'card' }, h('b', {}, '📊 Obserwacje'), h('div', { style: 'white-space:pre-wrap;margin-top:6px' }, learning.statsSummary(st))),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Analizuję…'; try { await engine.proposeStyle(); renderTab(); } catch (er) { toast(er.message); e.target.disabled = false; e.target.textContent = 'Zaproponuj mój profil stylu'; } } }, 'Zaproponuj mój profil stylu'),
+      h('button', { onclick: async () => { go('talk'); const r = await engine.startInterview('negocjacje'); chatEl?.append(bubble('assistant', r.content, r, r.id)); } }, '🎓 Nauka: jak negocjuję')),
+    box);
+  if (prop) {
+    const areas = Object.entries(learning.DIMENSIONS).map(([k, label]) => [k, label, h('textarea', { style: 'min-height:70px' }, (prop.profile?.[k] || []).join('\n'))]);
+    box.append(h('div', { class: 'card', style: 'border-color:#c8a96a' }, h('b', {}, '🆕 Propozycja do akceptacji'), h('div', { class: 'muted' }, `Źródło: ${prop.provider || ''} ${prop.model || ''} · ${String(prop.created_at).slice(0, 16).replace('T', ' ')}`),
+      areas.map(([, label, ta]) => [h('div', { style: 'margin-top:8px;font-weight:600' }, label), ta]),
+      prop.evidence ? h('div', { class: 'muted', style: 'margin-top:6px' }, `Dowody: ${prop.evidence}`) : null,
+      prop.gaps ? h('div', { class: 'muted' }, `Czego jeszcze nie wiem: ${prop.gaps}`) : null,
+      h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { class: 'primary', onclick: async () => { const edited = Object.fromEntries(areas.map(([k, , ta]) => [k, ta.value.split('\n').map((x) => x.trim()).filter(Boolean)])); const v = await learning.approveProposal(edited); toast(`Styl v${v} zatwierdzony — od teraz w mózgu.`); renderTab(); } }, 'Zatwierdzam'),
+        h('button', { class: 'danger', onclick: async () => { await learning.rejectProposal(); renderTab(); } }, 'Odrzucam'))));
+  }
+  if (prof) {
+    box.append(h('div', { class: 'card' }, h('b', {}, `✅ Zatwierdzony styl v${prof.version}`), h('div', { class: 'muted' }, `od ${String(prof.approved_at).slice(0, 10)}`),
+      h('div', { style: 'white-space:pre-wrap;margin-top:6px' }, learning.styleForPrompt()),
+      h('button', { style: 'margin-top:8px', onclick: async () => { if (!confirm('Cofnąć do poprzedniej wersji stylu?')) return; const v = await learning.rollbackStyle(); toast(v ? `Przywrócono v${v}.` : 'Styl wyłączony (brak wcześniejszej wersji).'); renderTab(); } }, '↶ Cofnij wersję')));
+  }
+}
+
+// ---------- AGENT ENGINE ----------
+function renderAgent(m) {
+  const perms = agent.permissions();
+  const boxes = Object.entries(agent.ACTION_TYPES).map(([k, t]) => [k, h('input', { type: 'checkbox', style: 'width:auto', ...(perms[k] ? { checked: true } : {}) }), t]);
+  const type = h('select', {}, Object.entries(agent.ACTION_TYPES).map(([k, t]) => h('option', { value: k }, `${t.icon} ${t.label}`)));
+  const fields = h('div');
+  const inputs = {};
+  const PH = { to: 'adres e-mail', phone: '+48…', subject: 'temat', body: 'treść', title: 'tytuł', start: '', minutes: 'minuty (np. 30)', place: 'miejsce / adres', url: 'https://…' };
+  const draw = () => { fields.replaceChildren(); for (const f of agent.ACTION_TYPES[type.value].fields) { inputs[f] = f === 'body' ? h('textarea', { placeholder: PH[f] }) : h('input', { type: f === 'start' ? 'datetime-local' : 'text', placeholder: PH[f] }); fields.append(h('div', { style: 'margin-top:6px' }, inputs[f])); } };
+  type.onchange = draw; draw();
+  const preview = h('div');
+  const hist = store.all('events').filter((e) => String(e.type).startsWith('agent.')).slice(-15).reverse();
+  m.append(h('h2', {}, 'Agent — działania'),
+    h('div', { class: 'muted' }, 'Mów normalnie: „napisz maila do Lothara, że…”, „umów spotkanie jutro o 10”, „zadzwoń do…”. Przygotuję gotową akcję — Ty zatwierdzasz jednym kliknięciem, a wiadomość otwiera się w docelowej aplikacji. Nic nie jest wysyłane bez Ciebie.'),
+    h('div', { class: 'card' }, h('b', {}, '✍ Przygotuj akcję ręcznie'), h('div', { style: 'height:6px' }), type, fields,
+      h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: () => { const raw = { type: type.value }; for (const [f, el] of Object.entries(inputs)) if (el.value) raw[f] = el.value; const a = agent.normalize(raw); preview.replaceChildren(a ? actionCard(a) : h('div', { class: 'muted' }, 'Niepoprawne dane.')); } }, 'Przygotuj kartę'), preview),
+    h('div', { class: 'card' }, h('b', {}, '🔐 Uprawnienia agenta'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Agent nie może sam rozszerzyć uprawnień. Zmiana wymaga Twojego PIN-u i jest zapisywana w historii.'),
+      boxes.map(([, cb, t]) => h('label', { class: 'row list-item' }, cb, h('span', { class: 'grow' }, `${t.icon} ${t.label}`))),
+      h('button', { class: 'primary', style: 'margin-top:8px', onclick: async () => { const pin = await askPin('Potwierdź zmianę uprawnień PIN-em'); if (pin == null) return; try { await agent.setPermissions(Object.fromEntries(boxes.map(([k, cb]) => [k, cb.checked])), pin); toast('Uprawnienia zmienione.'); renderTab(); } catch (e) { toast(e.message); renderTab(); } } }, 'Zapisz uprawnienia (PIN)')),
+    h('div', { class: 'card' }, h('b', {}, '🧾 Historia działań'), hist.length ? hist.map((e) => h('div', { class: 'muted' }, `${String(e.ts || e.created_at).slice(0, 16).replace('T', ' ')} · ${e.type.replace('agent.', '')} · ${e.detail?.type || ''}`)) : h('div', { class: 'muted' }, 'Brak.')));
+}
+
+// ---------- MODUŁ 15: WIZYTÓWKA AI ----------
+function renderCard(m) {
+  const c = structuredClone(cardM.card());
+  const inp = (obj, key, ph, type = 'text') => { const el = h('input', { type, placeholder: ph, value: obj[key] || '' }); el.oninput = () => { obj[key] = el.value; }; return el; };
+  const ta = (obj, key, ph) => { const el = h('textarea', { placeholder: ph }, obj[key] || ''); el.oninput = () => { obj[key] = el.value; }; return el; };
+  const list = (arr, mk, empty) => { const wrap = h('div'); const draw = () => { wrap.replaceChildren(arr.length ? arr.map((it, i) => mk(it, i, draw)) : h('div', { class: 'muted' }, empty)); }; draw(); wrap.redraw = draw; return wrap; };
+  const approve = (it) => { const cb = h('input', { type: 'checkbox', style: 'width:auto', ...(it.approved ? { checked: true } : {}) }); cb.onchange = () => { it.approved = cb.checked; }; return h('label', { class: 'muted' }, cb, ' zatwierdzone do wizytówki'); };
+  const offers = list(c.offers, (o, i, draw) => h('div', { class: 'card' }, inp(o, 'title', 'nazwa oferty'), h('div', { style: 'height:4px' }), ta(o, 'description', 'opis dla klienta (bez marż, prowizji, cen zakupu, dostawców)'), h('div', { style: 'height:4px' }), inp(o, 'public_price', 'cena publiczna (opcjonalnie)'), h('div', { class: 'row' }, approve(o), h('button', { class: 'danger', onclick: () => { c.offers.splice(i, 1); draw(); } }, 'Usuń'))), 'Brak ofert.');
+  const docs = list(c.docs, (d, i, draw) => h('div', { class: 'card' }, inp(d, 'title', 'nazwa dokumentu'), h('div', { style: 'height:4px' }), inp(d, 'url', 'https://… (publiczny link)'), h('div', { class: 'row' }, approve(d), h('button', { class: 'danger', onclick: () => { c.docs.splice(i, 1); draw(); } }, 'Usuń'))), 'Brak dokumentów.');
+  const faq = list(c.faq, (f, i, draw) => h('div', { class: 'card' }, inp(f, 'q', 'pytanie klienta'), h('div', { style: 'height:4px' }), ta(f, 'a', 'zatwierdzona odpowiedź'), h('div', { class: 'row' }, approve(f), h('button', { class: 'danger', onclick: () => { c.faq.splice(i, 1); draw(); } }, 'Usuń'))), 'Brak FAQ.');
+  const langs = cardM.CARD_LANGS.map((l) => { const cb = h('input', { type: 'checkbox', style: 'width:auto', ...(c.languages.includes(l) ? { checked: true } : {}) }); cb.onchange = () => { c.languages = cb.checked ? [...new Set([...c.languages, l])] : c.languages.filter((x) => x !== l); }; return h('label', { style: 'margin-right:10px;white-space:nowrap' }, cb, ` ${LANGS[l]?.flag || ''} ${l}`); });
+  const consent = (key, label) => { const cb = h('input', { type: 'checkbox', style: 'width:auto', ...(c.likeness[key] ? { checked: true } : {}) }); cb.onchange = () => { if (cb.checked && !confirm(`Zgoda na ${label} w PUBLICZNEJ wizytówce. Każdy z linkiem zobaczy/usłyszy ten materiał. Potwierdzasz?`)) { cb.checked = false; return; } c.likeness[key] = cb.checked; }; return h('label', { class: 'row list-item' }, cb, h('span', { class: 'grow' }, label)); };
+  const out = h('div');
+  const qr = h('div');
+  const urlIn = h('input', { placeholder: 'adres wdrożonej wizytówki (https://script.google.com/…/exec)', value: c.url || '' });
+  urlIn.oninput = () => { c.url = urlIn.value.trim(); };
+  const save = async () => { await cardM.saveCard(c); toast('Wizytówka zapisana.'); };
+  const exportPkg = async () => {
+    await save();
+    try {
+      const pkg = cardM.buildPublicPackage(c);
+      const json = JSON.stringify(pkg);
+      out.replaceChildren(h('div', { class: 'card', style: 'border-color:#3d5a2c' }, h('b', {}, '✓ Pakiet publiczny gotowy — bez danych poufnych'),
+        h('div', { class: 'muted' }, `Oferty: ${pkg.offers.length} · FAQ: ${pkg.faq.length} · dokumenty: ${pkg.docs.length} · języki: ${pkg.languages.join(', ')} · wizerunek: ${pkg.likeness.photo ? 'TAK' : 'nie'} · głos: ${pkg.likeness.voice ? 'TAK' : 'nie'}`),
+        h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'primary', onclick: () => shareFile('alter-wizytowka-pakiet.json', json) }, 'Zapisz / wyślij plik'), h('button', { onclick: async () => { await navigator.clipboard?.writeText(json); toast('Skopiowano — wklej do arkusza „Pakiet”, komórka A1.'); } }, 'Kopiuj')),
+        h('div', { class: 'muted', style: 'margin-top:6px' }, 'Wklej go do arkusza „Pakiet” (A1) serwera wizytówki. Serwer nie widzi niczego poza tym pakietem.')));
+      await store.logEvent('card.exported', { offers: pkg.offers.length, languages: pkg.languages.length });
+      return pkg;
+    } catch (e) { out.replaceChildren(h('div', { class: 'card', style: 'border-color:#7a2a20;white-space:pre-wrap' }, e.message)); return null; }
+  };
+  // podgląd lokalny: mózg biznesowy dostaje tylko pakiet
+  const pv = h('div', { style: 'max-height:280px;overflow:auto' });
+  const pvIn = h('input', { placeholder: 'Napisz jak klient, w dowolnym języku…' });
+  const hist = [];
+  const pvSend = async () => {
+    const t = pvIn.value.trim(); if (!t) return; pvIn.value = '';
+    let pkg; try { pkg = cardM.buildPublicPackage(c); } catch (e) { toast('Najpierw popraw pakiet (eksport zablokowany).'); return; }
+    hist.push({ role: 'user', content: t }); pv.append(bubble('user', t));
+    const b = bubble('assistant', '…'); pv.append(b);
+    try { const r = await engine.businessChat(pkg, hist, { onDelta: (d, full) => { if (full) b._body.textContent = full; } }); hist.push({ role: 'assistant', content: r.text }); b._body.textContent = r.text; voice.speak(r.text, { token: voice.newSpeechToken() }); } catch (e) { b._body.textContent = e.code === 'NO_KEYS' ? 'Podgląd wymaga klucza modelu (Mózg → Modele).' : `Błąd: ${e.message}`; }
+  };
+  m.append(h('h2', {}, 'Wizytówka AI — moduł 15'),
+    h('div', { class: 'card' }, h('b', {}, '🧱 Dwa oddzielne mózgi'), h('div', { class: 'muted', style: 'margin-top:4px' }, 'PRYWATNY (ten telefon): pamięć, zadania, styl, klucze — nie opuszcza urządzenia.\nBIZNESOWY (wizytówka): widzi tylko pakiet, który tu zatwierdzisz. Eksport jest blokowany, jeśli wykryję marże, prowizje, ceny zakupu, dostawców, klucze, hasła lub dokumenty poufne.\nWizytówka zawsze mówi, że jest Twoim przedstawicielem AI, nie zawiera umów, nie daje gwarancji, a rezerwacje oznacza „DO POTWIERDZENIA”.')),
+    h('div', { class: 'card' }, h('b', {}, '👤 Kim jesteś dla klientów'), inp(c.owner, 'name', 'imię i nazwisko'), h('div', { style: 'height:4px' }), inp(c.owner, 'company', 'firma'), h('div', { style: 'height:4px' }), inp(c.owner, 'role', 'rola (np. CEO, pośrednik)'), h('div', { style: 'height:4px' }), inp(c.owner, 'email', 'publiczny e-mail'), h('div', { style: 'height:4px' }), inp(c.owner, 'website', 'https://strona'), h('div', { style: 'height:4px' }), ta(c, 'intro', 'Krótko o firmie — co robicie, dla kogo, gdzie')),
+    h('h3', {}, 'Oferty'), offers, h('button', { onclick: () => { c.offers.push({ id: store.uid(), title: '', description: '', public_price: '', approved: false }); offers.redraw(); } }, '+ Dodaj ofertę'),
+    h('h3', {}, 'FAQ'), faq, h('button', { onclick: () => { c.faq.push({ q: '', a: '', approved: false }); faq.redraw(); } }, '+ Dodaj pytanie'),
+    h('h3', {}, 'Dokumenty (publiczne linki)'), docs, h('button', { onclick: () => { c.docs.push({ title: '', url: '', approved: false }); docs.redraw(); } }, '+ Dodaj dokument'),
+    h('div', { class: 'card' }, h('b', {}, '🌐 Języki'), h('div', { style: 'margin-top:6px;line-height:2' }, langs)),
+    h('div', { class: 'card' }, h('b', {}, '📅 Spotkania i przejęcie'), inp(c.booking, 'hours', 'godziny, np. pn–pt 9–17'), h('div', { style: 'height:4px' }), inp(c.booking, 'minutes', 'długość spotkania (min)', 'number'),
+      h('div', { class: 'muted', style: 'margin-top:6px' }, 'Rezerwacja tworzy w Twoim kalendarzu wydarzenie „DO POTWIERDZENIA” bez zaproszeń. Raport po polsku przychodzi na Twój e-mail z linkiem „Przejmij rozmowę”.')),
+    h('div', { class: 'card' }, h('b', {}, '🛡 Wizerunek i głos w publicznej wizytówce'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Domyślnie WYŁĄCZONE: wizytówka pokazuje złoty znak „A” i głos przeglądarki. Twoja twarz i klon głosu pojawią się publicznie tylko po Twojej zgodzie.'), consent('photo', 'mój wizerunek (3D)'), consent('voice', 'mój głos (klon)')),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: save }, 'Zapisz'), h('button', { onclick: exportPkg }, 'Sprawdź i eksportuj pakiet')), out,
+    h('div', { class: 'card' }, h('b', {}, '💬 Podgląd przedstawiciela (lokalnie)'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Rozmawiasz z mózgiem biznesowym tak, jak zobaczy go klient — dostaje wyłącznie pakiet publiczny. Używa Twojego klucza modelu, nic nie jest publikowane.'), pv, h('div', { class: 'row', style: 'margin-top:6px' }, pvIn, h('button', { class: 'primary shrink', onclick: pvSend }, '➤'))),
+    h('div', { class: 'card' }, h('b', {}, '🔗 Link i kod QR'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Serwer: Google Apps Script (darmowy) — instrukcja w server/card/README.md. Domyślne wdrożenie jest PRYWATNE (tylko Ty). Dostęp „każdy z linkiem” włączasz sam, po decyzji.'), urlIn,
+      h('button', { style: 'margin-top:8px', onclick: async () => { await save(); if (!/^https:\/\//.test(c.url || '')) { toast('Wklej adres https wizytówki.'); return; } const data = await QRCode.toDataURL(c.url, { margin: 1, width: 360, color: { dark: '#0d0c0a', light: '#f2ede3' } }); qr.replaceChildren(h('img', { src: data, style: 'width:220px;border-radius:12px;margin-top:8px' }), h('div', {}, h('button', { onclick: () => (Capacitor.isNativePlatform() ? Share.share({ title: 'Moja wizytówka AI', url: c.url }) : navigator.clipboard?.writeText(c.url)) }, 'Udostępnij link'))); } }, 'Pokaż kod QR'), qr));
+}

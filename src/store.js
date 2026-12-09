@@ -94,6 +94,12 @@ export async function unlock(pin) {
   await loadAll();
 }
 
+/** Potwierdzenie PIN-em bez zmiany stanu (zmiany uprawnień agenta wymagają akceptacji właściciela). */
+export async function verifyPin(pin) {
+  const [salt, check] = await tx('meta', 'readonly', async (s) => [await reqP(s.get('salt')), await reqP(s.get('check'))]);
+  try { return dec.decode(await decryptBytes(check, await deriveKey(String(pin || ''), salt))) === 'ALTER-OK'; } catch { return false; }
+}
+
 export function lock() { key = null; cache.clear(); }
 
 async function loadAll() {

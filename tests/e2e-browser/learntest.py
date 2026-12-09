@@ -8,7 +8,7 @@ async def main():
             "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=FAKECAM_Y4M_PATH"])
         page = await (await b.new_context(viewport={"width":412,"height":880}, permissions=["camera"])).new_page()
         errs=[]; page.on("pageerror", lambda e: errs.append(str(e)))
-        await page.goto("http://localhost:5173/")
+        await page.goto("http://localhost:4173/")
         await page.fill("input[placeholder='••••']", "2468"); await page.fill("input[placeholder='powtórz']", "2468")
         await page.click("text=Ustaw PIN i zacznij"); await page.wait_for_selector("header.top", timeout=30000)
         await page.click("header.top .burger"); await page.wait_for_timeout(200)

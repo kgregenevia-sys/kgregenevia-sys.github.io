@@ -1,3 +1,4 @@
+import { EMOTION_PROMPT } from './emotion.js';
 // ALTER AI — Brain Studio: wymienny, wersjonowany mózg.
 // Mózg = konfiguracja (osobowość, wiedza, kompetencje, tryby, przypisanie modeli),
 // a NIE trenowanie parametrów modelu. Zasady nadrzędne (LOCKED_CORE) są zawsze doklejane
@@ -106,7 +107,7 @@ export function parseBrainText(text) {
   return sections;
 }
 
-export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, now = new Date() }) {
+export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, styleText = '', actionsText = '', now = new Date() }) {
   const s = brain.sections || {};
   const m = MODES[mode] || MODES[brain.default_mode] || MODES.enhanced;
   return [
@@ -117,12 +118,15 @@ export function composeSystemPrompt({ brain, mode, memoryText, tasksText, correc
     successes ? `JEGO PRAWDZIWE SUKCESY (z pamięci):\n${successes}` : '',
     `WIEDZA O ŚWIECIE WŁAŚCICIELA:\n${s.knowledge}`,
     `KOMPETENCJE:\n${s.competences}`,
+    styleText ? `\nTWÓJ ZATWIERDZONY STYL MYŚLENIA I KOMUNIKACJI (właściciel zaakceptował; tak mów i decyduj):\n${styleText}` : '',
     `\n${m.prompt}`,
     `\nTERAZ: ${now.toLocaleString('pl-PL', { dateStyle: 'full', timeStyle: 'short' })}.`,
     `\nPAMIĘĆ (wybrane wpisy pasujące do rozmowy; korzystaj tylko z nich, podając rodzaj pewności):\n${memoryText}`,
     tasksText ? `\nOTWARTE ZADANIA I PRZYPOMNIENIA:\n${tasksText}` : '',
     corrections ? `\nWCZEŚNIEJSZE KOREKTY WŁAŚCICIELA (uwzględnij):\n${corrections}` : '',
     screenNote || '',
+    `\n${EMOTION_PROMPT}`,
+    actionsText ? `\n${actionsText}` : '',
     '\nPolecenia „zapamiętaj”, „przypomnij mi”, „dodaj zadanie” wykonuje aplikacja automatycznie. Jeśli właściciel prosi o zapis w inny sposób, powiedz, żeby zaczął od słowa „zapamiętaj” albo „przypomnij mi”.',
   ].filter(Boolean).join('\n');
 }
