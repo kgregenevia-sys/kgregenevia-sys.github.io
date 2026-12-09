@@ -17,7 +17,7 @@ import { PROVIDERS, listModels, pickModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.2.1';
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
