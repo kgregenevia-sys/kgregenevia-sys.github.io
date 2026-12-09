@@ -179,6 +179,8 @@ export function detectIntent(input, now = new Date()) {
     return { type: 'task', content: clean(content.replace(/\b(na|do)\s*$/i, '')), due: when?.date ?? null };
   }
 
+  if (/(co (widzisz|masz|jest) na (moim )?ekranie|co (tu|teraz) (jest|widzisz)|spójrz na (mój )?ekran|przeczytaj (mi )?(ekran|to co widzisz)|pomóż mi (z tym|tutaj|w tym)\b|co mam (tu |tutaj )?(zrobić|odpisać|kliknąć|napisać))/.test(t)) return { type: 'screen' };
+
   m = t.match(/(co (?:ustaliliśmy|ustalilismy|postanowiliśmy|postanowilismy|zdecydowaliśmy|zdecydowalismy|pamiętasz|pamietasz|wiesz|mamy zapisane)(?: (?:w sprawie|na temat|odnośnie|odnosnie|o|w|na))?\s*(.*?)\??)$/);
   if (m) return { type: 'recall', query: clean(m[2] || '') };
 

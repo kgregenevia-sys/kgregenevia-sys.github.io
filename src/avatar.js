@@ -25,6 +25,7 @@ export async function analyzePhoto(img) {
   const P = (i) => ({ x: pts[i].x * img.naturalWidth, y: pts[i].y * img.naturalHeight });
   const xs = pts.map((p) => p.x * img.naturalWidth), ys = pts.map((p) => p.y * img.naturalHeight);
   return {
+    landmarks: pts.map((p) => [+p.x.toFixed(5), +p.y.toFixed(5), +p.z.toFixed(5)]),
     box: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) },
     mouth: { top: P(13), bottom: P(14), left: P(61), right: P(291) },
     chin: P(152),

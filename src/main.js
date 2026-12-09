@@ -11,12 +11,13 @@ import * as notify from './notify.js';
 import * as floating from './floating.js';
 import * as identity from './identity.js';
 import { PortraitAvatar, analyzePhoto, bubbleImage } from './avatar.js';
+import { Face3DAvatar } from './face3d.js';
 import { MODES, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, pickModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
@@ -122,14 +123,41 @@ const TABS = [
   ['talk', '◉', 'Rozmowa'], ['memory', '❖', 'Pamięć'], ['tasks', '☑', 'Zadania'], ['brain', '✦', 'Mózg'], ['me', '☺', 'Ja'], ['settings', '⚙', 'Ustawienia'],
 ];
 function renderShell() {
-  $app.replaceChildren(h('main', { id: 'main' }), h('nav', { class: 'tabs' }, TABS.map(([id, i, l]) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => go(id) }, h('span', { class: 'i' }, i), l))));
+  const header = h('header', { class: 'top' }, h('button', { class: 'burger', onclick: openDrawer, 'aria-label': 'Panel boczny' }, '☰'), h('div', { class: 'title' }, 'ALTER'), h('div', { class: 'state' }, MODES[prefs().mode || 'enhanced']?.label || ''));
+  $app.replaceChildren(header, h('main', { id: 'main' }), h('nav', { class: 'tabs' }, TABS.map(([id, i, l]) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => go(id) }, h('span', { class: 'i' }, i), l))));
   renderTab();
+}
+
+// ---------- PANEL BOCZNY Z DODATKAMI ----------
+const ADDONS = [
+  ['growth', '🧠', 'Rozwój mózgu', 'Co mi wkleić, żebym był mądrzejszy; na czym Ci najbardziej zależy'],
+  ['spirit', '✨', 'Mój duch i styl', 'Twoje wartości, mocne strony i prawdziwe sukcesy — na nich buduję Twoją wiarę w siebie'],
+  ['screen', '👁', 'ALTER widzi ekran', 'Pomagam w aplikacji, której właśnie używasz (Android)'],
+  ['avatar3d', '🧑', 'Postać 2.5D / 3D', 'Jak ALTER wygląda w aplikacji'],
+  ['me', '🫧', 'Pływająca głowa i tożsamość', 'Zdjęcia, głos, głowa nad innymi aplikacjami'],
+  ['brain', '✦', 'Mózg i modele AI', 'Instrukcje, wersje, klucze, routing'],
+  ['briefing', '☀', 'Poranny briefing', 'Priorytety na dziś z Twoich zadań'],
+  ['settings', '🔒', 'Bezpieczeństwo i koszty', 'Wyłącznik, kopia, dane, historia'],
+];
+function openDrawer() {
+  const close = () => { back.remove(); dr.remove(); };
+  const back = h('div', { class: 'drawer-back', onclick: close });
+  const av = h('div', { class: 'av' });
+  if (ui.photo) av.style.backgroundImage = `url(${ui.photo.src})`;
+  const dr = h('div', { class: 'drawer' },
+    h('div', { class: 'who' }, av, h('div', {}, h('div', { style: 'font-weight:650' }, 'ALTER — mój drugi mózg'), h('div', { class: 'muted' }, `Mózg v${engine.activeBrain().version} · ${MODES[prefs().mode || 'enhanced']?.label}`))),
+    h('div', { class: 'muted', style: 'margin:0 4px 8px' }, 'DODATKI'),
+    ADDONS.map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => { close(); if (id === 'briefing') { go('talk'); send(briefingRequest('poranny'), 'tekst'); } else go(id); } }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', {}, t), h('div', { class: 'd' }, d)))),
+    h('div', { class: 'sep' }),
+    h('div', { class: 'muted', style: 'margin:0 4px 6px' }, 'TRYB'),
+    h('div', { class: 'seg', style: 'padding:0 4px' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (prefs().mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); close(); renderShell(); } }, v.label))));
+  document.body.append(back, dr);
 }
 function go(tab) { ui.tab = tab; renderShell(); }
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
-  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings })[ui.tab](m);
+  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode })[ui.tab](m);
 }
 
 // ---------- ROZMOWA ----------
@@ -153,8 +181,15 @@ function renderTalk(m) {
   const sendBtn = h('button', { class: 'primary', onclick: submit }, '➤');
   m.append(h('div', { class: 'talk' }, stage, chatEl, partialEl, h('div', { class: 'inputbar' }, micBtn, ta, sendBtn)));
   ui.avatar?.stop();
-  ui.avatar = new PortraitAvatar(canvas);
-  if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
+  const use3d = prefs().avatarMode === '3d' && ui.photo && ui.face?.landmarks;
+  if (use3d) {
+    ui.avatar = new Face3DAvatar(canvas);
+    ui.avatar.setFace(ui.photo, ui.face.landmarks).catch((e) => toast(`3D: ${e.message}`));
+    label.textContent = 'Postać 3D wstępna — maska twarzy z jednego zdjęcia (bez tyłu głowy)';
+  } else {
+    ui.avatar = new PortraitAvatar(canvas);
+    if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
+  }
   const msgs = store.all('messages').sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
   if (!msgs.length) chatEl.append(bubble('assistant', 'Jestem ALTER. Mów albo pisz. Działają już: „zapamiętaj …”, „przypomnij mi jutro o 9 …”, „dodaj zadanie …”, „co ustaliliśmy w sprawie …”. Rozmowę z modelem AI włączysz, wklejając klucz w Mózg → Modele.'));
   for (const msg of msgs) chatEl.append(bubble(msg.role, msg.content, msg.meta, msg.id));
@@ -212,7 +247,7 @@ async function send(text, source) {
   const splitter = voice.sentenceSplitter((s) => speakOn && voice.speak(s, { token }));
   try {
     const res = await engine.handleInput(text, {
-      source, signal: ctrl.signal,
+      source, signal: ctrl.signal, getScreen: floating.supported() ? floating.getScreen : null,
       onDelta: (d, full, info) => {
         if (info?.status) { ab._body.textContent = info.status; return; }
         if (info?.switching) { ab._body.textContent = `Zmieniam dostawcę (${PROVIDERS[info.switching]?.label} nie odpowiada)…`; return; }
@@ -418,7 +453,7 @@ async function activateBrain(b) {
 
 function renderBrain(m) {
   const cur = engine.activeBrain();
-  const fields = { identity: 'Tożsamość', personality: 'Osobowość i styl', knowledge: 'Wiedza', competences: 'Kompetencje' };
+  const fields = { identity: 'Tożsamość', personality: 'Osobowość i styl', spirit: 'Duch i styl właściciela', knowledge: 'Wiedza', competences: 'Kompetencje' };
   const tas = {};
   const editor = h('div', { class: 'card' }, Object.entries(fields).map(([k, l]) => { tas[k] = h('textarea', { value: cur.sections?.[k] || '' }); return [h('div', { class: 'muted', style: 'margin:8px 0 4px' }, l), tas[k]]; }),
     h('button', { class: 'primary', style: 'margin-top:10px;width:100%', onclick: async () => {
@@ -635,6 +670,96 @@ function renderSettings(m) {
     h('h3', {}, 'Historia zdarzeń'),
     h('div', { class: 'card', style: 'max-height:320px;overflow:auto' }, events.map((e) => h('div', { class: 'muted', style: 'padding:3px 0;border-bottom:1px solid var(--line)' }, `${fmtDate(e.ts)} · ${e.type}${e.detail && Object.keys(e.detail).length ? ` · ${JSON.stringify(e.detail).slice(0, 120)}` : ''}`))),
     h('div', { class: 'muted', style: 'margin-top:12px;text-align:center' }, `ALTER AI ${APP_VERSION} · ${Capacitor.getPlatform()} · dane lokalne, szyfrowane`));
+}
+
+// ---------- DODATEK: Rozwój mózgu ----------
+function renderGrowth(m) {
+  const rep = engine.growthReport();
+  const out = h('div');
+  m.append(h('h2', {}, 'Rozwój mózgu'),
+    h('div', { class: 'muted' }, 'ALTER sam wskazuje, czego mu brakuje, żeby lepiej Cię znał i mądrzej doradzał. Im więcej prawdziwej wiedzy o Tobie, tym bardziej to Twój główny mózg.'),
+    h('div', { class: 'row', style: 'margin:12px 0' },
+      h('button', { class: 'primary', onclick: () => { go('talk'); send(`Na jakich tematach powinno mi teraz najbardziej zależeć? Oprzyj się na moich celach i zadaniach z pamięci. Najczęstsze tematy moich rozmów: ${rep.topics.map(([t, c]) => `${t}(${c})`).join(', ') || 'brak danych'}. Daj 3–5 priorytetów, każdy z uzasadnieniem i pierwszym krokiem.`, 'tekst'); } }, 'Na czym mi zależy?'),
+      h('button', { onclick: async (e) => {
+        e.target.disabled = true; e.target.textContent = 'Przygotowuję…';
+        try {
+          const p = await engine.proposeBrainUpgrade();
+          const nb = await newBrainVersion(p.sections, `Propozycja ALTER: ${p.rationale.slice(0, 120)}`, { activate: false, extra: { rationale: p.rationale, benefits: p.benefits, risks: p.risks } });
+          out.replaceChildren(h('div', { class: 'card ok' }, h('b', {}, `Propozycja mózgu v${nb.version} gotowa`), h('div', { class: 't muted', style: 'margin-top:6px' }, `Uzasadnienie: ${p.rationale}\nKorzyści: ${p.benefits}\nRyzyka: ${p.risks}\nModel: ${p.model}`), h('button', { style: 'margin-top:8px', onclick: () => go('brain') }, 'Zobacz różnice i zatwierdź')));
+        } catch (err) { out.replaceChildren(h('div', { class: 'card err' }, err.code === 'NO_KEYS' ? 'Najpierw podłącz model AI (Mózg → Modele).' : err.message)); }
+        e.target.disabled = false; e.target.textContent = 'Przygotuj nową wersję mózgu';
+      } }, 'Przygotuj nową wersję mózgu')),
+    out,
+    h('h3', {}, `Co mi wkleić (${rep.items.length})`),
+    h('div', { class: 'growth' }, rep.items.length ? rep.items.map((it) => h('div', { class: `card prio${it.prio}` }, h('b', {}, it.title), h('div', { class: 'muted', style: 'margin-top:4px' }, it.how), it.link ? h('a', { href: it.link, target: '_blank' }, 'otwórz ↗') : null)) : h('div', { class: 'card ok' }, 'Mózg ma komplet podstaw. Dalej rozwijamy go przez rozmowę i Twoje korekty.')));
+}
+
+// ---------- DODATEK: Mój duch i styl ----------
+function renderSpirit(m) {
+  const cur = engine.activeBrain();
+  const ta = h('textarea', { value: cur.sections?.spirit || '', style: 'min-height:160px' });
+  const succ = store.all('memories').filter((x) => x.category === 'sukcesy' && x.status === 'aktywny').sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const newS = h('input', { placeholder: 'Mój sukces: …' });
+  m.append(h('h2', {}, 'Mój duch i styl'),
+    h('div', { class: 'muted' }, 'To jest serce ALTER: Twoje wartości, Twój styl, Twoje mocne strony. ALTER mówi Twoim językiem i wzmacnia Twoją wiarę w siebie na podstawie Twoich prawdziwych sukcesów — nie pustych pochwał. Gdy się mylisz, powie Ci to wprost, z szacunkiem.'),
+    h('h3', {}, 'Moje wartości, styl, mocne strony'),
+    h('div', { class: 'muted', style: 'margin-bottom:6px' }, 'Podpowiedź: w co wierzysz; co Cię napędza; jak chcesz, żeby do Ciebie mówić, kiedy wątpisz; czego nie tolerujesz; jaki styl jest Twój.'),
+    ta,
+    h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: async () => {
+      const conf = detectConflicts(ta.value);
+      if (conf.some((c) => c.severity === 'blokada')) return alert(`Nie zapisano: ${conf.map((c) => c.label).join(', ')}`);
+      const nb = await newBrainVersion({ spirit: ta.value.trim() }, 'Duch i styl właściciela');
+      toast(`Zapisane — mózg v${nb.version}.`);
+    } }, 'Zapisz mojego ducha i styl'),
+    h('h3', {}, `Moje sukcesy (${succ.length})`),
+    h('div', { class: 'row' }, newS, h('button', { class: 'shrink', onclick: async () => { if (!newS.value.trim()) return; await store.put('memories', { content: newS.value.trim(), category: 'sukcesy', kind: 'deklaracja', status: 'aktywny', source: 'Mój duch i styl' }); renderTab(); } }, 'Dodaj')),
+    h('div', { style: 'height:8px' }),
+    h('div', {}, succ.length ? succ.map((x) => h('div', { class: 'card ok' }, h('div', { class: 't' }, x.content), h('div', { class: 'muted' }, fmtDate(x.created_at)))) : h('div', { class: 'muted' }, 'Jeszcze nic. Wpisz pierwszy sukces — nawet mały.')),
+    h('button', { style: 'margin-top:12px;width:100%', onclick: () => { go('talk'); send('Przypomnij mi, kim jestem i co już osiągnąłem — na podstawie moich sukcesów z pamięci. Krótko, moim stylem.', 'tekst'); } }, '🔥 Przypomnij mi, kim jestem'));
+}
+
+// ---------- DODATEK: ALTER widzi ekran ----------
+async function renderScreen(m) {
+  const box = h('div', { class: 'card' }, 'Sprawdzam…');
+  m.append(h('h2', {}, 'ALTER widzi ekran'),
+    h('div', { class: 'muted' }, 'Gdy jesteś w dowolnej aplikacji, dotknij pływającej głowy i zapytaj: „co widzisz na ekranie?”, „pomóż mi z tym”, „co mam tu odpisać?”. ALTER czyta tekst tej aplikacji i pomaga konkretnie.'),
+    h('div', { style: 'height:10px' }), box,
+    h('div', { class: 'card warn' }, h('b', {}, 'Prywatność: '), 'odczyt tylko po Twoim pytaniu, tylko tekst (bez obrazu), hasła pomijane, aplikacje bankowe, płatnicze i portfele kryptowalut wykluczone. Odczyt nie jest zapisywany w pamięci ani na dysku — idzie tylko do jednej odpowiedzi modelu AI. Wyłączysz to w każdej chwili w ustawieniach dostępności.'));
+  if (!floating.supported()) { box.replaceChildren(h('b', {}, 'Niedostępne na tym urządzeniu. '), 'Na iPhonie system nie pozwala aplikacjom czytać innych aplikacji — tam wyślesz mi zrzut ekranu.'); return; }
+  const st = await floating.screenStatus();
+  box.replaceChildren(
+    h('div', { class: 'kv' }, h('span', {}, 'Usługa włączona'), h('span', { class: 'v' }, st.enabled ? 'TAK' : 'NIE'), h('span', {}, 'Połączona'), h('span', { class: 'v' }, st.connected ? 'TAK' : 'NIE')),
+    !st.enabled ? h('div', { class: 'muted', style: 'margin:8px 0' }, '1) Jeśli Android pokaże „Ustawienie ograniczone”: Informacje o aplikacji → ⋮ (prawy górny róg) → „Zezwól na ustawienia z ograniczeniami”.\n2) Ustawienia dostępności → Zainstalowane aplikacje → „ALTER widzi ekran” → Włącz.') : null,
+    h('div', { class: 'small-btns' },
+      h('button', { class: st.enabled ? 'ghost' : 'primary', onclick: () => floating.openAccessibilitySettings() }, st.enabled ? 'Ustawienia dostępności' : 'Włącz w ustawieniach'),
+      !st.enabled ? h('button', { onclick: () => floating.openAppDetails() }, 'Informacje o aplikacji (ograniczenia)') : null,
+      h('button', { onclick: async () => { const sc = await floating.getScreen(); alert(sc?.text ? `Ostatnio widziałem: ${sc.app}\n\n${sc.text.slice(0, 600)}` : `Brak odczytu${sc?.excluded ? ' (aplikacja wykluczona)' : ''}.`); } }, 'Test odczytu')));
+}
+
+// ---------- DODATEK: Postać 2.5D / 3D ----------
+async function renderAvatarMode(m) {
+  const mode = prefs().avatarMode || '2.5d';
+  const p = identity.photos().find((x) => x.primary) || identity.photos()[0];
+  const info = h('div', { class: 'muted', style: 'margin:8px 0' });
+  const set = async (v) => {
+    if (v === '3d') {
+      if (!ui.photo) return toast('Najpierw dodaj zdjęcie twarzy (zakładka Ja).');
+      if (!ui.face?.landmarks) {
+        toast('Buduję siatkę 3D twarzy z Twojego zdjęcia…');
+        const face = await analyzePhoto(ui.photo).catch(() => null);
+        if (!face) return toast('Na głównym zdjęciu nie wykryto twarzy — dodaj zdjęcie en face.');
+        const bytes = await store.readMedia(p.id);
+        await store.putMedia({ ...p, _blob: undefined, face }, bytes.buffer);
+        ui.face = face;
+      }
+    }
+    await setPrefs({ avatarMode: v });
+    go('talk');
+  };
+  info.textContent = p ? `Główne zdjęcie: ${p.name || 'zdjęcie'} · ${p.face ? 'twarz wykryta' : 'twarzy nie wykryto'}` : 'Brak zdjęć — dodaj je w zakładce Ja.';
+  m.append(h('h2', {}, 'Postać ALTER'),
+    h('div', { class: 'seg' }, h('button', { class: mode === '2.5d' ? 'on' : '', onclick: () => set('2.5d') }, 'Portret 2.5D'), h('button', { class: mode === '3d' ? 'on' : '', onclick: () => set('3d') }, '3D wstępne')), info,
+    h('div', { class: 'card warn' }, h('b', {}, 'Uczciwie: '), '„3D wstępne” to prawdziwa siatka 3D Twojej twarzy (468 punktów) z teksturą z Twojego zdjęcia — obraca się, mruga i porusza żuchwą przy mowie. To przód twarzy z jednego zdjęcia, bez tyłu głowy i włosów. Pełna głowa i sylwetka powstaną ze skanu w aplikacji (wiele ujęć) w kolejnym etapie.'));
 }
 
 // ---------- cykl życia aplikacji ----------

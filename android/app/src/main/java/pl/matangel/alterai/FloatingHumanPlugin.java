@@ -91,6 +91,49 @@ public class FloatingHumanPlugin extends Plugin {
         call.resolve();
     }
 
+    // ---------- ALTER widzi ekran ----------
+    private boolean screenServiceEnabled() {
+        String enabled = Settings.Secure.getString(getContext().getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return enabled != null && enabled.contains(getContext().getPackageName() + "/");
+    }
+
+    @PluginMethod
+    public void screenStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("enabled", screenServiceEnabled());
+        r.put("connected", ScreenAwarenessService.self != null);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openAccessibilitySettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openAppDetails(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getContext().getPackageName()));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getScreen(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean on = screenServiceEnabled() && ScreenAwarenessService.self != null;
+        r.put("enabled", on);
+        r.put("package", ScreenAwarenessService.lastPackage);
+        r.put("app", ScreenAwarenessService.lastApp);
+        r.put("excluded", ScreenAwarenessService.isExcluded(ScreenAwarenessService.lastPackage));
+        r.put("text", on ? ScreenAwarenessService.lastText : "");
+        r.put("ageMs", ScreenAwarenessService.lastAt == 0 ? -1 : System.currentTimeMillis() - ScreenAwarenessService.lastAt);
+        call.resolve(r);
+    }
+
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);

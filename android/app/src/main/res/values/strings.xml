@@ -4,4 +4,6 @@
     <string name="title_activity_main">ALTER AI</string>
     <string name="package_name">pl.matangel.alterai</string>
     <string name="custom_url_scheme">pl.matangel.alterai</string>
+    <string name="screen_awareness_label">ALTER widzi ekran</string>
+    <string name="screen_awareness_desc">ALTER odczytuje tekst z aplikacji, której właśnie używasz — tylko wtedy, gdy zapytasz (np. „co widzisz na ekranie?”). Pomija hasła oraz aplikacje bankowe i płatnicze. Nic nie jest zapisywane na dysku.</string>
 </resources>

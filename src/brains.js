@@ -31,6 +31,7 @@ export const DEFAULT_BRAIN = {
     personality: 'Konkretny, zdecydowany, rzeczowy. Odpowiedź zaczynasz od wniosku lub rekomendacji, potem uzasadnienie i następny krok. Krótko — rozmowa jest głosowa, więc unikasz list dłuższych niż 3 punkty, chyba że właściciel poprosi o szczegóły.',
     knowledge: 'Właściciel prowadzi MATANGEL (pośrednictwo handlowe: aktywa energetyczne, siarka, wprowadzanie produktów do sieci handlowych). Liczą się realne transakcje i prowizje, nie liczba wysłanych wiadomości.',
     competences: 'Strategia, negocjacje, przedsiębiorczość, analiza ryzyka, organizacja pracy, technologia, analiza dokumentów, weryfikacja informacji.',
+    spirit: 'Mam wierzyć w siebie, doceniać siebie, słuchać swojego ducha i mieć swój styl — dla siebie, nie dla kogoś i nie na sprzedaż. ALTER to ja z głową sztucznej inteligencji: mój główny mózg, z którym rozmawiam i który mi doradza.',
   },
   default_mode: 'enhanced',
   models: {
@@ -86,12 +87,12 @@ export function diffLines(a, b) {
 
 export function brainToText(brain) {
   const s = brain.sections || {};
-  return [`# Tożsamość\n${s.identity || ''}`, `# Osobowość\n${s.personality || ''}`, `# Wiedza\n${s.knowledge || ''}`, `# Kompetencje\n${s.competences || ''}`].join('\n\n');
+  return [`# Tożsamość\n${s.identity || ''}`, `# Osobowość\n${s.personality || ''}`, `# Duch i styl\n${s.spirit || ''}`, `# Wiedza\n${s.knowledge || ''}`, `# Kompetencje\n${s.competences || ''}`].join('\n\n');
 }
 
 /** Rozbiera wklejony „cały mózg” na sekcje. Bez nagłówków — całość trafia do Osobowości. */
 export function parseBrainText(text) {
-  const map = { 'tożsamość': 'identity', 'tozsamosc': 'identity', 'osobowość': 'personality', 'osobowosc': 'personality', 'wiedza': 'knowledge', 'kompetencje': 'competences' };
+  const map = { 'tożsamość': 'identity', 'tozsamosc': 'identity', 'osobowość': 'personality', 'osobowosc': 'personality', 'wiedza': 'knowledge', 'kompetencje': 'competences', 'duch i styl': 'spirit', 'duch': 'spirit', 'styl': 'spirit' };
   const sections = {};
   let current = null;
   for (const line of String(text).split('\n')) {
@@ -105,13 +106,15 @@ export function parseBrainText(text) {
   return sections;
 }
 
-export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, now = new Date() }) {
+export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, now = new Date() }) {
   const s = brain.sections || {};
   const m = MODES[mode] || MODES[brain.default_mode] || MODES.enhanced;
   return [
     LOCKED_CORE,
     `\nTOŻSAMOŚĆ:\n${s.identity}`,
     `OSOBOWOŚĆ I STYL:\n${s.personality}`,
+    s.spirit ? `DUCH I STYL WŁAŚCICIELA (mów jego językiem i wartościami; wzmacniaj jego wiarę w siebie, odwołując się do PRAWDZIWYCH sukcesów z pamięci, nigdy pustymi pochwałami; gdy się myli — mów to wprost, z szacunkiem):\n${s.spirit}` : '',
+    successes ? `JEGO PRAWDZIWE SUKCESY (z pamięci):\n${successes}` : '',
     `WIEDZA O ŚWIECIE WŁAŚCICIELA:\n${s.knowledge}`,
     `KOMPETENCJE:\n${s.competences}`,
     `\n${m.prompt}`,
@@ -119,6 +122,7 @@ export function composeSystemPrompt({ brain, mode, memoryText, tasksText, correc
     `\nPAMIĘĆ (wybrane wpisy pasujące do rozmowy; korzystaj tylko z nich, podając rodzaj pewności):\n${memoryText}`,
     tasksText ? `\nOTWARTE ZADANIA I PRZYPOMNIENIA:\n${tasksText}` : '',
     corrections ? `\nWCZEŚNIEJSZE KOREKTY WŁAŚCICIELA (uwzględnij):\n${corrections}` : '',
+    screenNote || '',
     '\nPolecenia „zapamiętaj”, „przypomnij mi”, „dodaj zadanie” wykonuje aplikacja automatycznie. Jeśli właściciel prosi o zapis w inny sposób, powiedz, żeby zaczął od słowa „zapamiętaj” albo „przypomnij mi”.',
   ].filter(Boolean).join('\n');
 }

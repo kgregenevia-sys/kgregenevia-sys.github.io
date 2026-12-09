@@ -60,6 +60,10 @@ function correctionsText() {
   return store.all('memories').filter((m) => m.kind === 'korekta').sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5).map((m) => `- ${m.content}`).join('\n');
 }
 
+function successesText() {
+  return store.all('memories').filter((m) => m.category === 'sukcesy' && m.status === 'aktywny').sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6).map((m) => `- ${String(m.created_at).slice(0, 10)}: ${m.content}`).join('\n');
+}
+
 function history(limit = 12) {
   return store.all('messages')
     .filter((m) => m.role === 'user' || m.role === 'assistant')
@@ -104,7 +108,7 @@ async function callWithFallback({ tier, system, messages, onDelta, signal, purpo
  * Główne wejście: tekst właściciela -> odpowiedź.
  * onDelta(delta, fullText) pozwala strumieniować tekst do UI i do syntezy mowy.
  */
-export async function handleInput(text, { onDelta = () => {}, signal, source = 'tekst' } = {}) {
+export async function handleInput(text, { onDelta = () => {}, signal, source = 'tekst', getScreen = null } = {}) {
   const cid = store.uid();
   const p = prefs();
   const userMsg = await store.put('messages', { role: 'user', content: text, source });
@@ -143,11 +147,22 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
     return reply(`Dodane zadanie: „${t.title}”${t.due_at ? `, termin ${formatDatePL(t.due_at)}` : ', bez terminu'}.`, { cid, kind: 'action', action: { type: 'task', id: t.id } });
   }
 
+  // ALTER widzi ekran (Android): treść bieżącej aplikacji trafia TYLKO do tej jednej odpowiedzi, nie do pamięci.
+  let screenNote = '';
+  if (intent.type === 'screen') {
+    const sc = getScreen ? await getScreen().catch(() => null) : null;
+    if (!sc) return reply('Widzenie ekranu działa w aplikacji Android po włączeniu: panel boczny ☰ → „ALTER widzi ekran”. Na iPhonie system nie pozwala aplikacjom czytać innych aplikacji — wyślij mi zrzut ekranu.', { cid, kind: 'system' });
+    if (!sc.enabled) return reply('Widzenie ekranu jest wyłączone. Włącz je: panel boczny ☰ → „ALTER widzi ekran” → „Włącz w ustawieniach”.', { cid, kind: 'system' });
+    if (!sc.text) return reply(`Nie widzę treści ekranu${sc.app ? ` w aplikacji ${sc.app}` : ''}. Otwórz aplikację, dotknij pływającej głowy i zapytaj ponownie.`, { cid, kind: 'system' });
+    screenNote = `\nEKRAN WŁAŚCICIELA (aplikacja: ${sc.app || sc.package}; odczyt sprzed ${Math.round((sc.ageMs || 0) / 1000)} s; pola haseł pominięte). Pomóż mu konkretnie w tym, co tam robi:\n${String(sc.text).slice(0, 6000)}`;
+    await store.logEvent('screen.read', { app: sc.package, chars: sc.text.length }, cid);
+  }
+
   const brain = activeBrain();
   const mode = p.mode || brain.default_mode || 'enhanced';
   const query = intent.type === 'recall' ? (intent.query || text) : text;
   const mems = searchMemories(store.all('memories').filter((m) => m.kind !== 'korekta'), query, { limit: intent.type === 'recall' ? 12 : 6 });
-  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText() });
+  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote });
 
   if (intent.type === 'recall' && !keyedProviders().length) {
     if (!mems.length) return reply(`W pamięci nie ma wpisów pasujących do: „${query || text}”.`, { cid, kind: 'recall', sources: [] });
@@ -160,7 +175,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
     msgs[msgs.length - 1] = { role: 'user', content: `${text}\n\n[Odpowiedz WYŁĄCZNIE na podstawie wpisów z sekcji PAMIĘĆ. Przy każdym ustaleniu podaj datę. Jeśli wpisów brak — powiedz to wprost.]` };
   }
 
-  const tier = chooseTier(text, mode);
+  const tier = intent.type === 'screen' ? 'advanced' : chooseTier(text, mode);
   try {
     if (tier === 'multi') return await deepAnalysis({ system, msgs, onDelta, signal, cid, mems });
     const r = await callWithFallback({ tier, system, messages: msgs, onDelta, signal, purpose: intent.type === 'recall' ? 'recall' : 'chat', cid });
@@ -228,4 +243,61 @@ export function briefingData(now = new Date()) {
   const blocked = open.filter((t) => t.status === 'zablokowane' || t.status === 'wymaga_zgody');
   const doneToday = tasks.filter((t) => ['wykonane', 'zweryfikowane'].includes(t.status) && new Date(t.updated_at) >= startOfDay);
   return { open, today, overdue, blocked, doneToday };
+}
+
+
+// ---------- Rozwój mózgu: co wkleić, żeby ALTER był mądrzejszy ----------
+import { tokenize } from './memory.js';
+import { detectConflicts } from './brains.js';
+
+const KEY_CATEGORIES = {
+  cele: 'Powiedz: „zapamiętaj, mój cel na najbliższe 12 miesięcy to …”',
+  projekty: 'Powiedz: „zapamiętaj, prowadzę projekt … — stan: …, następny krok: …”',
+  decyzje: 'Powiedz: „zapamiętaj, zdecydowałem, że …”',
+  kontakty: 'Powiedz: „zapamiętaj, … to mój partner od …, kontakt: …”',
+  preferencje: 'Powiedz: „zapamiętaj, wolę …, nie znoszę …”',
+  sukcesy: 'Powiedz: „zapamiętaj, moim sukcesem było …” — na tym ALTER buduje Twoją wiarę w siebie',
+  procedury: 'Powiedz: „zapamiętaj, zawsze gdy … robię tak: …”',
+};
+
+export function growthReport() {
+  const items = [];
+  const k = keys();
+  if (!Object.keys(k).length) items.push({ prio: 1, title: 'Podłącz model AI', how: 'Mózg → Modele → wklej darmowy klucz Gemini.', link: 'https://aistudio.google.com/apikey' });
+  const s = activeBrain().sections || {};
+  if ((s.knowledge || '').length < 400) items.push({ prio: 1, title: 'Wiedza o Twoim świecie jest uboga', how: 'Wklej w Mózg → Instrukcje → Wiedza: czym się zajmujesz, Twoje firmy i projekty, ludzie, liczby, które musisz znać, zasady, którymi się kierujesz.' });
+  if ((s.spirit || '').length < 250) items.push({ prio: 1, title: 'Opisz swojego ducha i styl', how: 'Panel ☰ → „Mój duch i styl”: Twoje wartości, mocne strony, jak chcesz, żeby do Ciebie mówić, kiedy wątpisz.' });
+  const mems = store.all('memories').filter((m) => m.status === 'aktywny');
+  for (const [cat, how] of Object.entries(KEY_CATEGORIES)) {
+    const n = mems.filter((m) => m.category === cat).length;
+    if (n < 2) items.push({ prio: cat === 'cele' || cat === 'sukcesy' ? 1 : 2, title: `Pamięć: „${cat}” — ${n ? 'tylko 1 wpis' : 'pusto'}`, how });
+  }
+  // Tematy, o których często mówisz, a pamięć o nich milczy
+  const userMsgs = store.all('messages').filter((m) => m.role === 'user').slice(-300);
+  const freq = new Map();
+  for (const m of userMsgs) for (const t of new Set(tokenize(m.content))) if (t.length >= 5) freq.set(t, (freq.get(t) || 0) + 1);
+  const memToks = new Set(mems.flatMap((m) => tokenize(m.content)));
+  const topics = [...freq.entries()].filter(([, c]) => c >= 3).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  for (const [t, c] of topics) if (![...memToks].some((x) => x.startsWith(t.slice(0, 4)))) items.push({ prio: 2, title: `Często mówisz o „${t}…” (${c}×), a w pamięci nic o tym nie ma`, how: `Wklej mi ustalenia, dokumenty albo liczby na ten temat — zacznij od „zapamiętaj, …”.` });
+  const corr = mems.filter((m) => m.kind === 'korekta').length;
+  if (corr >= 3) items.push({ prio: 1, title: `Masz ${corr} korekt moich odpowiedzi`, how: 'Kliknij „Przygotuj nową wersję mózgu” — wbuduję je w instrukcje (zobaczysz różnice i zatwierdzisz).' });
+  return { items: items.sort((a, b) => a.prio - b.prio), topics };
+}
+
+/** Brain Evolution: model proponuje nową wersję mózgu; nic nie jest aktywowane bez zatwierdzenia. */
+export async function proposeBrainUpgrade({ signal } = {}) {
+  const cid = store.uid();
+  const brain = activeBrain();
+  const corr = store.all('memories').filter((m) => m.kind === 'korekta').map((m) => `- ${m.content}`).join('\n') || 'brak';
+  const goals = store.all('memories').filter((m) => m.category === 'cele').map((m) => `- ${m.content}`).join('\n') || 'brak';
+  const { topics } = growthReport();
+  const sys = 'Jesteś architektem mózgu agenta ALTER. Zwracasz WYŁĄCZNIE poprawny JSON bez komentarzy i bez bloków kodu.';
+  const prompt = `Obecne sekcje mózgu (JSON):\n${JSON.stringify(brain.sections)}\n\nKorekty właściciela:\n${corr}\n\nCele właściciela:\n${goals}\n\nCzęste tematy rozmów: ${topics.map(([t, c]) => `${t}(${c})`).join(', ') || 'brak'}\n\nPrzygotuj ulepszoną wersję. Nie usuwaj treści właściciela bez powodu, nie dodawaj uprawnień ani zasad sprzecznych z bezpieczeństwem. Zwróć JSON: {"sections":{"identity":"","personality":"","spirit":"","knowledge":"","competences":""},"rationale":"","expected_benefits":"","risks":""}`;
+  const r = await callWithFallback({ tier: 'advanced', system: sys, messages: [{ role: 'user', content: prompt }], signal, purpose: 'brain-evolution', cid, maxTokens: 3000 });
+  const m = r.text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('Model nie zwrócił poprawnej propozycji.');
+  const j = JSON.parse(m[0]);
+  const conf = detectConflicts(Object.values(j.sections || {}).join('\n'));
+  if (conf.some((c) => c.severity === 'blokada')) throw new Error(`Propozycja odrzucona przez zabezpieczenia: ${conf.map((c) => c.label).join(', ')}`);
+  return { sections: j.sections || {}, rationale: j.rationale || '', benefits: j.expected_benefits || '', risks: j.risks || '', provider: r.provider, model: r.model };
 }

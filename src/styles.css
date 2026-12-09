@@ -79,3 +79,20 @@ nav.tabs button.on { color: var(--gold); }
 .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .photo-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 2px solid transparent; }
 .photo-grid img.primary { border-color: var(--gold); }
+/* Nagłówek i panel boczny */
+header.top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+header.top .burger { background: none; font-size: 22px; padding: 4px 8px; color: var(--gold); }
+header.top .title { font-weight: 300; letter-spacing: 5px; color: var(--gold); font-size: 17px; flex: 1; }
+header.top .state { font-size: 11px; color: var(--muted); }
+.drawer-back { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40; animation: fade .15s; }
+.drawer { position: fixed; top: 0; bottom: 0; left: 0; width: min(84vw, 340px); background: var(--panel); border-right: 1px solid var(--line); z-index: 41; padding: calc(16px + var(--safe-top)) 14px 20px; overflow-y: auto; animation: slide .18s ease-out; }
+.drawer .who { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.drawer .who .av { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--gold); background: var(--panel2) center/cover; }
+.drawer .item { display: flex; gap: 12px; align-items: flex-start; padding: 11px 8px; border-radius: 12px; cursor: pointer; }
+.drawer .item:active { background: var(--panel2); }
+.drawer .item .ic { font-size: 20px; width: 26px; text-align: center; }
+.drawer .item .d { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.drawer .sep { height: 1px; background: var(--line); margin: 8px 0; }
+@keyframes slide { from { transform: translateX(-100%); } }
+@keyframes fade { from { opacity: 0; } }
+.growth .prio1 { border-left: 3px solid var(--gold); }

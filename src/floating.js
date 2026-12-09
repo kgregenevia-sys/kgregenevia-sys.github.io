@@ -25,3 +25,9 @@ export async function onEvent(fn) {
   await FloatingHuman.addListener('bubbleMute', (d) => fn('mute', d));
   await FloatingHuman.addListener('bubbleClosed', () => fn('closed'));
 }
+
+// ---------- ALTER widzi ekran (Android, usługa dostępności) ----------
+export async function screenStatus() { return supported() ? FloatingHuman.screenStatus() : { enabled: false, connected: false, unsupported: true }; }
+export async function openAccessibilitySettings() { if (supported()) await FloatingHuman.openAccessibilitySettings(); }
+export async function openAppDetails() { if (supported()) await FloatingHuman.openAppDetails(); }
+export async function getScreen() { return supported() ? FloatingHuman.getScreen() : null; }

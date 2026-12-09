@@ -4,7 +4,7 @@ Jeden kod klienta (Capacitor) dla **Android**, **iOS** i przeglądarki. Local-fi
 zadania, mózgi, zdjęcia i głos są zaszyfrowane na urządzeniu (AES-GCM, klucz z PIN-u, PBKDF2 310k).
 Repozytorium nie zawiera danych właściciela ani kluczy.
 
-## Stan v0.1.0 (2026-12-09)
+## Stan v0.2.0 (2026-12-09)
 | Warstwa | Stan |
 |---|---|
 | Security Layer | PIN + szyfrowanie, wyłącznik, stop nasłuchu, odłączanie integracji, kopia szyfrowana, usuwanie danych, log zdarzeń |
@@ -13,9 +13,10 @@ Repozytorium nie zawiera danych właściciela ani kluczy.
 | Personal Memory | typy pewności (fakt/deklaracja/plan/przypuszczenie/wniosek/niezweryfikowane/korekta), „zapamiętaj”, „co ustaliliśmy” ze źródłem i datą |
 | Life Management | zadania ze statusami, przypomnienia (powiadomienia systemowe), briefing poranny/wieczorny |
 | Live Conversation | natywne STT/TTS, rozmowa bez rąk, przerwanie dotknięciem, anulowanie odpowiedzi |
-| Digital Human | **tymczasowo** portret 2.5D ze zdjęcia (MediaPipe lokalnie); 3D — kolejny etap |
+| Digital Human | portret 2.5D lub **3D wstępne** (siatka 468 pkt z teksturą ze zdjęcia; bez tyłu głowy) |
 | Voice Identity | nagrywanie/import próbek z raportem braków; **klon głosu — jeszcze nie** (głos systemowy) |
-| Floating Human | Android: prawdziwe okno nad aplikacjami + usługa pierwszoplanowa; iOS: PiP/Live Activity — kolejny etap |
+| Floating Human | Android: okno nad aplikacjami + „ALTER widzi ekran” (usługa dostępności, bez haseł i aplikacji bankowych); iOS: PiP/Live Activity — kolejny etap |
+| Dodatki (panel ☰) | Rozwój mózgu (co wkleić), Mój duch i styl + sukcesy, propozycje nowej wersji mózgu do zatwierdzenia |
 | Sync między urządzeniami | szyfrowana kopia plik→plik; serwer synchronizacji — zablokowany (brak backendu) |
 
 ## Budowanie
