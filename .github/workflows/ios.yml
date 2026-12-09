@@ -1,0 +1,23 @@
+name: ALTER AI — iOS (build niepodpisany)
+# Kompilacja na macOS. Instalacja na iPhonie wymaga podpisu:
+#  A) darmowe Apple ID + Sideloadly/AltStore (ważne 7 dni), albo
+#  B) Apple Developer Program (99 USD/rok) + TestFlight — tylko za zgodą właściciela.
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - run: npm ci && npm test && npm run build && npx cap sync ios
+      - name: Kompilacja (bez podpisu)
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qr ALTER-AI-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: alter-ai-ios-unsigned-${{ github.sha }}, path: ios/App/ALTER-AI-unsigned.ipa, retention-days: 30 }

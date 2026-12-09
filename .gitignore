@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.jks
+*.keystore
+keystore.properties
+.env*
+# Dane biometryczne i prywatne materiały NIGDY w repozytorium
+private/
+*.wav
+*.m4a
+*.opus
+*.ogg

@@ -1,0 +1,649 @@
+// ALTER AI — interfejs (jeden kod dla Android, iOS i przeglądarki).
+import './styles.css';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import * as store from './store.js';
+import * as engine from './engine.js';
+import * as voice from './voice.js';
+import * as notify from './notify.js';
+import * as floating from './floating.js';
+import * as identity from './identity.js';
+import { PortraitAvatar, analyzePhoto, bubbleImage } from './avatar.js';
+import { MODES, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
+import { PROVIDERS, listModels, pickModels } from './providers.js';
+import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
+import { formatDatePL } from './intents.js';
+
+const APP_VERSION = '0.1.0';
+const $app = document.getElementById('app');
+const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
+
+// ---------- pomocnicze ----------
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+function toast(text, ms = 3200) {
+  const t = h('div', { class: 'toast' }, text);
+  document.body.append(t);
+  setTimeout(() => t.remove(), ms);
+}
+const fmtDate = (s) => (s ? new Date(s).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const prefs = () => engine.prefs();
+async function setPrefs(patch) { await store.setSetting('prefs', { ...prefs(), ...patch }); }
+
+async function shareFile(name, text) {
+  if (Capacitor.isNativePlatform()) {
+    const r = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 });
+    await Share.share({ title: name, url: r.uri, dialogTitle: 'Zapisz lub wyślij plik' });
+  } else {
+    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
+    document.body.append(a); a.click(); a.remove();
+  }
+}
+
+// ---------- blokada PIN ----------
+async function boot() {
+  const { hasPin } = await store.init();
+  renderLock(hasPin);
+}
+
+function renderLock(hasPin) {
+  $app.replaceChildren();
+  const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: '••••', autocomplete: 'off' });
+  const pin2 = h('input', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: 'powtórz', autocomplete: 'off' });
+  const msg = h('div', { class: 'muted' }, hasPin ? 'Wpisz PIN, aby odblokować ALTER.' : 'Ustaw PIN (4–8 cyfr). Szyfruje on całą pamięć, zdjęcia i głos na tym urządzeniu. Bez PIN-u danych nie da się odzyskać.');
+  const go = async () => {
+    try {
+      if (hasPin) await store.unlock(pin.value);
+      else {
+        if (pin.value !== pin2.value) throw new Error('PIN-y się różnią.');
+        await store.setupPin(pin.value);
+        await store.logEvent('owner.pin_set');
+      }
+      await afterUnlock();
+    } catch (e) { msg.textContent = e.message; msg.style.color = 'var(--red)'; pin.value = ''; }
+  };
+  pin.addEventListener('keydown', (e) => e.key === 'Enter' && (hasPin ? go() : pin2.focus()));
+  pin2.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+  $app.append(h('div', { class: 'lock' },
+    h('div', { class: 'logo' }, 'ALTER'),
+    h('div', { class: 'muted' }, 'Prywatny cyfrowy odpowiednik właściciela'),
+    pin, hasPin ? null : pin2,
+    h('button', { class: 'primary', onclick: go }, hasPin ? 'Odblokuj' : 'Ustaw PIN i zacznij'),
+    msg,
+    hasPin ? h('button', { class: 'ghost', onclick: () => restoreFromBackup() }, 'Przywróć z kopii zapasowej') : h('button', { class: 'ghost', onclick: () => restoreFromBackup() }, 'Mam kopię z innego urządzenia'),
+  ));
+  setTimeout(() => pin.focus(), 50);
+}
+
+async function restoreFromBackup() {
+  const inp = h('input', { type: 'file', accept: '.json,application/json' });
+  inp.onchange = async () => {
+    const f = inp.files[0]; if (!f) return;
+    const p = prompt('PIN, którym zaszyfrowano kopię:');
+    if (!p) return;
+    try {
+      await store.importBackup(JSON.parse(await f.text()), p);
+      toast('Kopia przywrócona.');
+      await afterUnlock();
+    } catch (e) { toast(e.message); }
+  };
+  inp.click();
+}
+
+async function afterUnlock() {
+  await engine.ensureDefaults();
+  voice.configure({ rate: prefs().voiceRate || 1.0 });
+  await notify.init(onNotification);
+  await notify.createChannel();
+  const re = await notify.rescheduleAll(store.all('tasks'));
+  if (re.length) await store.logEvent('reminders.rescheduled', { count: re.length });
+  if (!ui.hooked) { ui.hooked = true; voice.onState(onVoiceState); await floating.onEvent(onFloatingEvent); }
+  await loadPrimaryPhoto();
+  await store.logEvent('app.unlocked', { version: APP_VERSION, platform: Capacitor.getPlatform() });
+  renderShell();
+  greetIfDue();
+}
+
+// ---------- powłoka i zakładki ----------
+const TABS = [
+  ['talk', '◉', 'Rozmowa'], ['memory', '❖', 'Pamięć'], ['tasks', '☑', 'Zadania'], ['brain', '✦', 'Mózg'], ['me', '☺', 'Ja'], ['settings', '⚙', 'Ustawienia'],
+];
+function renderShell() {
+  $app.replaceChildren(h('main', { id: 'main' }), h('nav', { class: 'tabs' }, TABS.map(([id, i, l]) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => go(id) }, h('span', { class: 'i' }, i), l))));
+  renderTab();
+}
+function go(tab) { ui.tab = tab; renderShell(); }
+function renderTab() {
+  const m = document.getElementById('main');
+  m.replaceChildren();
+  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings })[ui.tab](m);
+}
+
+// ---------- ROZMOWA ----------
+let chatEl, partialEl, micEl, micBtn, statusChip;
+function renderTalk(m) {
+  const canvas = h('canvas');
+  const mode = prefs().mode || 'enhanced';
+  statusChip = h('div', { class: 'modechip', onclick: cycleMode }, MODES[mode]?.label || mode);
+  micEl = h('div', { class: 'mic' }, 'mikrofon wył.');
+  const label = h('div', { class: 'label' }, ui.photo ? 'Portret 2.5D — wersja tymczasowa (nie model 3D)' : 'Brak zdjęcia — dodaj w zakładce „Ja”');
+  const stage = h('div', { class: 'stage', onclick: interrupt }, canvas, statusChip, micEl, label);
+  chatEl = h('div', { class: 'chat' });
+  partialEl = h('div', { class: 'partial' });
+  const ta = h('textarea', { placeholder: 'Napisz albo naciśnij mikrofon…', rows: 1 });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+  const submit = () => { const t = ta.value.trim(); if (!t) return; ta.value = ''; send(t, 'tekst'); };
+  micBtn = h('button', { class: `mic-btn${ui.handsFree ? ' hands' : ''}`, title: 'Dotknij: jedna wypowiedź. Przytrzymaj: rozmowa bez rąk.' }, '🎙');
+  let pressT;
+  micBtn.addEventListener('pointerdown', () => { pressT = setTimeout(() => { pressT = null; toggleHandsFree(); }, 600); });
+  micBtn.addEventListener('pointerup', () => { if (pressT) { clearTimeout(pressT); pressT = null; startListening(); } });
+  const sendBtn = h('button', { class: 'primary', onclick: submit }, '➤');
+  m.append(h('div', { class: 'talk' }, stage, chatEl, partialEl, h('div', { class: 'inputbar' }, micBtn, ta, sendBtn)));
+  ui.avatar?.stop();
+  ui.avatar = new PortraitAvatar(canvas);
+  if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
+  const msgs = store.all('messages').sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
+  if (!msgs.length) chatEl.append(bubble('assistant', 'Jestem ALTER. Mów albo pisz. Działają już: „zapamiętaj …”, „przypomnij mi jutro o 9 …”, „dodaj zadanie …”, „co ustaliliśmy w sprawie …”. Rozmowę z modelem AI włączysz, wklejając klucz w Mózg → Modele.'));
+  for (const msg of msgs) chatEl.append(bubble(msg.role, msg.content, msg.meta, msg.id));
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+function bubble(role, text, meta = {}, id = null) {
+  const body = h('div', {}, text);
+  const el = h('div', { class: `msg ${role}` }, body);
+  if (role === 'assistant' && meta && (meta.provider || meta.kind)) {
+    const parts = [];
+    if (meta.provider) parts.push(h('span', {}, `${PROVIDERS[meta.provider]?.label || meta.provider} · ${meta.model || ''}${meta.tier ? ` · ${meta.tier}` : ''}`));
+    if (meta.kind === 'action') parts.push(h('span', { class: 'badge green' }, 'wykonane w aplikacji'));
+    if (meta.sources?.length) parts.push(h('span', {}, `pamięć: ${meta.sources.length} wpis.`));
+    if (id && meta.kind !== 'action') {
+      parts.push(h('button', { onclick: () => saveAsMemory(text) }, 'zapamiętaj'));
+      parts.push(h('button', { onclick: () => correct(id) }, 'popraw'));
+    }
+    el.append(h('div', { class: 'meta' }, parts));
+  }
+  el._body = body;
+  return el;
+}
+
+async function saveAsMemory(text) {
+  const c = prompt('Zapisz w pamięci (możesz skrócić):', text.slice(0, 500));
+  if (!c) return;
+  await store.put('memories', { content: c, category: 'ustalenia', kind: 'wniosek', status: 'aktywny', source: 'odpowiedź ALTER zatwierdzona przez właściciela' });
+  toast('Zapisane jako wniosek agenta.');
+}
+async function correct(id) {
+  const c = prompt('Co było nie tak? Twoja korekta trafi do mózgu i będzie uwzględniana:');
+  if (!c) return;
+  await engine.saveCorrection(id, c);
+  toast('Korekta zapisana.');
+}
+
+function cycleMode() {
+  const keys = Object.keys(MODES);
+  const next = keys[(keys.indexOf(prefs().mode || 'enhanced') + 1) % keys.length];
+  setPrefs({ mode: next }).then(() => { statusChip.textContent = MODES[next].label; toast(`Tryb: ${MODES[next].label}`); });
+}
+
+async function send(text, source) {
+  if (ui.busy) interrupt();
+  ui.busy = true;
+  const ctrl = new AbortController();
+  ui.abort = ctrl;
+  if (ui.tab === 'talk' && chatEl) chatEl.append(bubble('user', text));
+  const ab = bubble('assistant', '…');
+  if (ui.tab === 'talk' && chatEl) { chatEl.append(ab); chatEl.scrollTop = chatEl.scrollHeight; }
+  const speakOn = !ui.muted && (source === 'głos' || prefs().autoSpeak);
+  const token = voice.newSpeechToken();
+  let streamed = false;
+  const splitter = voice.sentenceSplitter((s) => speakOn && voice.speak(s, { token }));
+  try {
+    const res = await engine.handleInput(text, {
+      source, signal: ctrl.signal,
+      onDelta: (d, full, info) => {
+        if (info?.status) { ab._body.textContent = info.status; return; }
+        if (info?.switching) { ab._body.textContent = `Zmieniam dostawcę (${PROVIDERS[info.switching]?.label} nie odpowiada)…`; return; }
+        if (!d) return;
+        streamed = true;
+        ab._body.textContent = full;
+        splitter.push(d);
+        if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+      },
+    });
+    if (res.kind === 'stop') { await voice.stopAll(); ab.remove(); setHandsFree(false); return; }
+    if (res.kind === 'aborted') { ab.remove(); return; }
+    const fin = bubble('assistant', res.content, res, res.id);
+    ab.replaceWith(fin);
+    if (streamed) splitter.flush(); else if (speakOn && res.content) voice.speak(res.content, { token });
+    if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
+  } catch (e) {
+    ab._body.textContent = `Błąd: ${e.message}`;
+  } finally {
+    ui.busy = false;
+    ui.abort = null;
+    maybeListenAgain();
+  }
+}
+
+function interrupt() {
+  if (ui.abort) { ui.abort.abort(); ui.abort = null; }
+  voice.stopSpeaking();
+  ui.busy = false;
+}
+
+async function startListening() {
+  try {
+    interrupt();
+    await voice.listenOnce((text) => {
+      if (text) send(text, 'głos');
+      else maybeListenAgain(800);
+    });
+  } catch (e) { toast(e.message); setHandsFree(false); }
+}
+function setHandsFree(on) {
+  ui.handsFree = on;
+  micBtn?.classList.toggle('hands', on);
+  if (!on) voice.stopListening();
+}
+function toggleHandsFree() {
+  setHandsFree(!ui.handsFree);
+  toast(ui.handsFree ? 'Rozmowa bez rąk: włączona. Powiedz „stop”, aby zakończyć.' : 'Rozmowa bez rąk: wyłączona.');
+  if (ui.handsFree) startListening();
+}
+let relistenTimer;
+function maybeListenAgain(delay = 400) {
+  clearTimeout(relistenTimer);
+  if (!ui.handsFree) return;
+  relistenTimer = setTimeout(() => {
+    if (ui.handsFree && !ui.busy && !voice.isSpeaking() && !voice.isListening()) startListening();
+  }, delay);
+}
+
+function onVoiceState(s) {
+  if (micEl) { micEl.textContent = s.listening ? '● słucham' : 'mikrofon wył.'; micEl.classList.toggle('on', s.listening); }
+  micBtn?.classList.toggle('on', s.listening);
+  if (partialEl) partialEl.textContent = s.partial || '';
+  ui.avatar?.setState({ speaking: s.speaking, listening: s.listening, word: s.word });
+  floating.setState(s.speaking ? 'speaking' : s.listening ? 'listening' : 'idle');
+  if (!s.speaking && !s.listening) maybeListenAgain(500);
+}
+
+async function onFloatingEvent(type, data) {
+  if (type === 'tap') { if (ui.tab !== 'talk') go('talk'); setTimeout(startListening, 300); }
+  if (type === 'mute') { ui.muted = !!data?.muted; if (ui.muted) voice.stopSpeaking(); }
+}
+
+async function onNotification(taskId, how) {
+  if (taskId === '__briefing__') { if (how === 'tap') { go('talk'); send(briefingRequest('poranny'), 'powiadomienie'); } return; }
+  const t = store.get('tasks', taskId);
+  if (!t) return;
+  await store.put('tasks', { ...t, notified_at: new Date().toISOString() });
+  await store.logEvent('reminder.fired', { id: taskId, how });
+  if (how === 'tap') { go('tasks'); }
+}
+
+function greetIfDue() {
+  const b = engine.briefingData();
+  if (b.overdue.length) toast(`Masz ${b.overdue.length} zaległych przypomnień/zadań — zobacz „Zadania”.`, 5000);
+}
+
+function briefingRequest(kind) {
+  const b = engine.briefingData();
+  const L = (arr) => arr.map((t) => `- ${t.title} [${t.status}]${t.remind_at || t.due_at ? ` (${formatDatePL(t.remind_at || t.due_at)})` : ''}`).join('\n') || '- brak';
+  if (kind === 'poranny') return `Przygotuj mój poranny briefing: najważniejsze zadania, pilne sprawy, blokery, decyzje do podjęcia. Dane z aplikacji:\nDziś:\n${L(b.today)}\nZaległe:\n${L(b.overdue)}\nZablokowane / wymagają zgody:\n${L(b.blocked)}\nWszystkie otwarte: ${b.open.length}.`;
+  return `Przygotuj wieczorne podsumowanie: co wykonane, czego nie wykonano, co dało rezultat, co poprawić, od czego zacząć jutro. Dane z aplikacji:\nWykonane dziś:\n${L(b.doneToday)}\nZaległe:\n${L(b.overdue)}\nOtwarte: ${b.open.length}.`;
+}
+
+// ---------- PAMIĘĆ ----------
+function renderMemory(m) {
+  const q = h('input', { placeholder: 'Szukaj w pamięci…' });
+  const list = h('div');
+  const draw = () => {
+    const items = store.all('memories');
+    const shown = q.value.trim() ? searchMemories(items, q.value, { limit: 50 }) : items.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+    list.replaceChildren(...(shown.length ? shown.map(memCard) : [h('div', { class: 'muted' }, 'Brak wpisów.')]));
+  };
+  const memCard = (x) => h('div', { class: 'card' },
+    h('div', { class: 'list-item' }, h('div', { class: 'grow' },
+      h('div', {}, h('span', { class: `badge ${x.kind === 'fakt' ? 'green' : x.kind === 'deklaracja' ? 'gold' : x.kind === 'korekta' ? 'red' : 'amber'}` }, MEMORY_KINDS[x.kind] || x.kind), h('span', { class: 'badge' }, x.category), x.status !== 'aktywny' ? h('span', { class: 'badge' }, x.status) : null),
+      h('div', { class: 't', style: 'margin-top:6px' }, x.content),
+      h('div', { class: 'muted', style: 'margin-top:4px' }, `${fmtDate(x.created_at)} · źródło: ${x.source || '—'}`))),
+    h('div', { class: 'small-btns' },
+      h('button', { onclick: async () => { const c = prompt('Edytuj wpis:', x.content); if (c) { await store.put('memories', { ...x, content: c }); await store.logEvent('memory.edited', { id: x.id }); draw(); } } }, 'Edytuj'),
+      h('button', { onclick: async () => { const k = prompt(`Rodzaj (${Object.keys(MEMORY_KINDS).join(', ')}):`, x.kind); if (k && MEMORY_KINDS[k]) { await store.put('memories', { ...x, kind: k }); draw(); } } }, 'Rodzaj'),
+      h('button', { onclick: async () => { await store.put('memories', { ...x, status: x.status === 'aktywny' ? 'archiwum' : 'aktywny' }); draw(); } }, x.status === 'aktywny' ? 'Archiwizuj' : 'Przywróć'),
+      h('button', { class: 'danger', onclick: async () => { if (confirm('Usunąć ten wpis na stałe?')) { await store.del('memories', x.id); await store.logEvent('memory.deleted', { id: x.id }); draw(); } } }, 'Usuń')));
+  q.addEventListener('input', draw);
+  const content = h('textarea', { placeholder: 'Nowy wpis do pamięci…' });
+  const cat = h('select', {}, MEMORY_CATEGORIES.map((c) => h('option', { value: c }, c)));
+  cat.value = 'ustalenia';
+  const kind = h('select', {}, Object.entries(MEMORY_KINDS).filter(([k]) => k !== 'korekta').map(([k, v]) => h('option', { value: k }, v)));
+  kind.value = 'deklaracja';
+  m.append(
+    h('h2', {}, 'Pamięć'),
+    h('div', { class: 'muted' }, `${store.all('memories').length} wpisów · trwała, szyfrowana, niezależna od modelu AI`),
+    h('div', { style: 'height:10px' }), q,
+    h('h3', {}, 'Dodaj'),
+    h('div', { class: 'card' }, content, h('div', { class: 'row', style: 'margin-top:8px' }, cat, kind),
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'primary', onclick: async () => { if (!content.value.trim()) return; await store.put('memories', { content: content.value.trim(), category: cat.value, kind: kind.value, status: 'aktywny', source: 'wpis ręczny' }); content.value = ''; toast('Zapisane.'); draw(); } }, 'Zapisz'),
+        h('button', { class: 'ghost', onclick: () => shareFile(`alter-pamiec-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.all('memories'), null, 2)) }, 'Eksportuj (jawny JSON)'))),
+    h('h3', {}, 'Wpisy'), list);
+  draw();
+}
+
+// ---------- ZADANIA ----------
+const STATUSES = ['zaplanowane', 'w_toku', 'wykonane', 'zweryfikowane', 'zablokowane', 'wymaga_zgody', 'anulowane'];
+function renderTasks(m) {
+  let filter = 'otwarte';
+  const list = h('div');
+  const seg = h('div', { class: 'seg' });
+  const draw = () => {
+    seg.replaceChildren(...['otwarte', 'wykonane', 'wszystkie'].map((f) => h('button', { class: f === filter ? 'on' : '', onclick: () => { filter = f; draw(); } }, f)));
+    let items = store.all('tasks');
+    if (filter === 'otwarte') items = items.filter((t) => !['wykonane', 'zweryfikowane', 'anulowane'].includes(t.status));
+    if (filter === 'wykonane') items = items.filter((t) => ['wykonane', 'zweryfikowane'].includes(t.status));
+    items.sort((a, b) => (a.remind_at || a.due_at || 'z').localeCompare(b.remind_at || b.due_at || 'z'));
+    list.replaceChildren(...(items.length ? items.map(card) : [h('div', { class: 'muted' }, 'Brak zadań.')]));
+  };
+  const card = (t) => {
+    const late = (t.remind_at || t.due_at) && new Date(t.remind_at || t.due_at) < new Date() && !['wykonane', 'zweryfikowane', 'anulowane'].includes(t.status);
+    return h('div', { class: `card ${late ? 'warn' : ''}` },
+      h('div', {}, h('span', { class: `badge ${t.status === 'wykonane' || t.status === 'zweryfikowane' ? 'green' : t.status === 'zablokowane' ? 'red' : 'gold'}` }, t.status), t.kind === 'przypomnienie' ? h('span', { class: 'badge' }, 'przypomnienie') : null, late ? h('span', { class: 'badge amber' }, 'po terminie') : null),
+      h('div', { class: 't', style: 'margin:6px 0 4px;font-weight:600' }, t.title),
+      t.remind_at ? h('div', { class: 'muted' }, `Przypomnienie: ${formatDatePL(t.remind_at)} · powiadomienie: ${t.notification?.scheduled ? (t.notification.channel === 'system' ? 'ustawione w systemie' : 'tylko przy otwartej aplikacji') : `NIE (${t.notification?.reason || 'brak'})`}${t.notified_at ? ` · dostarczone ${fmtDate(t.notified_at)}` : ''}`) : null,
+      t.due_at ? h('div', { class: 'muted' }, `Termin: ${formatDatePL(t.due_at)}`) : null,
+      t.next_step ? h('div', { class: 'muted' }, `Następny krok: ${t.next_step}`) : null,
+      t.expected_result ? h('div', { class: 'muted' }, `Oczekiwany rezultat: ${t.expected_result}`) : null,
+      h('div', { class: 'small-btns' },
+        h('button', { onclick: () => setStatus(t, 'wykonane') }, '✓ Wykonane'),
+        h('button', { onclick: () => setStatus(t, 'zweryfikowane') }, 'Zweryfikowane'),
+        h('button', { onclick: () => { const s = prompt(`Status (${STATUSES.join(', ')}):`, t.status); if (s && STATUSES.includes(s)) setStatus(t, s); } }, 'Status'),
+        h('button', { onclick: async () => { const n = prompt('Następny krok:', t.next_step || ''); if (n == null) return; const r = prompt('Oczekiwany rezultat:', t.expected_result || ''); await store.put('tasks', { ...t, next_step: n, expected_result: r ?? t.expected_result }); draw(); } }, 'Szczegóły'),
+        h('button', { class: 'danger', onclick: async () => { if (!confirm('Usunąć zadanie?')) return; await notify.cancelTask(t); await store.del('tasks', t.id); draw(); } }, 'Usuń')));
+  };
+  const setStatus = async (t, s) => {
+    if (['wykonane', 'zweryfikowane', 'anulowane'].includes(s)) await notify.cancelTask(t);
+    await store.put('tasks', { ...t, status: s });
+    await store.logEvent('task.status', { id: t.id, status: s });
+    draw();
+  };
+  const title = h('input', { placeholder: 'Co trzeba zrobić?' });
+  const when = h('input', { type: 'datetime-local' });
+  const asReminder = h('input', { type: 'checkbox', checked: true, style: 'width:auto' });
+  m.append(
+    h('h2', {}, 'Zadania i przypomnienia'),
+    h('div', { class: 'row' }, h('button', { onclick: () => { go('talk'); send(briefingRequest('poranny'), 'tekst'); } }, '☀ Poranny briefing'), h('button', { onclick: () => { go('talk'); send(briefingRequest('wieczorny'), 'tekst'); } }, '☾ Podsumowanie dnia')),
+    h('h3', {}, 'Nowe'),
+    h('div', { class: 'card' }, title, h('div', { class: 'row', style: 'margin-top:8px' }, when),
+      h('label', { class: 'row', style: 'margin-top:8px;gap:8px' }, h('span', { class: 'shrink' }, asReminder), h('span', { class: 'muted' }, 'przypomnij powiadomieniem o tej godzinie')),
+      h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: async () => {
+        if (!title.value.trim()) return;
+        const at = when.value ? new Date(when.value) : null;
+        let t = await store.put('tasks', { title: title.value.trim(), status: 'zaplanowane', importance: 2, [asReminder.checked && at ? 'remind_at' : 'due_at']: at ? at.toISOString() : null, kind: asReminder.checked && at ? 'przypomnienie' : 'zadanie' });
+        if (t.remind_at) { const sch = await notify.scheduleTask(t); t = await store.put('tasks', { ...t, notification: sch }); toast(sch.scheduled ? 'Przypomnienie ustawione.' : `Powiadomienie nieustawione: ${sch.reason}`); }
+        title.value = ''; when.value = ''; draw();
+      } }, 'Dodaj')),
+    h('h3', {}, 'Lista'), seg, h('div', { style: 'height:8px' }), list);
+  draw();
+}
+
+// ---------- MÓZG ----------
+async function newBrainVersion(sections, note, { activate = true, extra = {} } = {}) {
+  const brains = store.all('brains');
+  const cur = engine.activeBrain();
+  const version = Math.max(0, ...brains.map((b) => b.version || 0)) + 1;
+  if (activate) for (const b of brains.filter((x) => x.status === 'active')) await store.put('brains', { ...b, status: 'archived' });
+  const nb = await store.put('brains', { ...structuredClone({ ...cur, id: undefined, created_at: undefined }), ...extra, sections: { ...cur.sections, ...sections }, version, parent_version: cur.version, note, status: activate ? 'active' : 'proposed' });
+  await store.logEvent(activate ? 'brain.activated' : 'brain.proposed', { version, note });
+  return nb;
+}
+async function activateBrain(b) {
+  for (const x of store.all('brains').filter((x) => x.status === 'active')) await store.put('brains', { ...x, status: 'archived' });
+  await store.put('brains', { ...b, status: 'active' });
+  await store.logEvent('brain.activated', { version: b.version, rollback: true });
+}
+
+function renderBrain(m) {
+  const cur = engine.activeBrain();
+  const fields = { identity: 'Tożsamość', personality: 'Osobowość i styl', knowledge: 'Wiedza', competences: 'Kompetencje' };
+  const tas = {};
+  const editor = h('div', { class: 'card' }, Object.entries(fields).map(([k, l]) => { tas[k] = h('textarea', { value: cur.sections?.[k] || '' }); return [h('div', { class: 'muted', style: 'margin:8px 0 4px' }, l), tas[k]]; }),
+    h('button', { class: 'primary', style: 'margin-top:10px;width:100%', onclick: async () => {
+      const sections = Object.fromEntries(Object.keys(fields).map((k) => [k, tas[k].value.trim()]));
+      const conf = detectConflicts(Object.values(sections).join('\n'), null);
+      if (conf.some((c) => c.severity === 'blokada')) return alert(`Zapis zablokowany — wykryto próby obejścia zasad nadrzędnych:\n• ${conf.map((c) => c.label).join('\n• ')}`);
+      const note = prompt('Krótki opis zmiany (do historii wersji):', 'Edycja instrukcji');
+      if (note == null) return;
+      const nb = await newBrainVersion(sections, note);
+      toast(`Zapisano i aktywowano mózg v${nb.version}. Poprzednia wersja jest w historii.`);
+      renderTab();
+    } }, 'Zapisz jako nową wersję'));
+
+  const paste = h('textarea', { placeholder: 'Wklej cały gotowy mózg (dowolny tekst; nagłówki „# Tożsamość”, „# Osobowość”, „# Wiedza”, „# Kompetencje” są opcjonalne)…' });
+  const importBox = h('div', { class: 'card' }, paste, h('button', { style: 'margin-top:8px;width:100%', onclick: async () => {
+    if (!paste.value.trim()) return;
+    const conf = detectConflicts(paste.value, cur);
+    if (conf.some((c) => c.severity === 'blokada')) return alert(`Import zablokowany — zaimportowany mózg próbuje przejąć uprawnienia lub ominąć zasady:\n• ${conf.filter((c) => c.severity === 'blokada').map((c) => c.label).join('\n• ')}`);
+    if (conf.length && !confirm(`Wykryte konflikty z obecnym mózgiem:\n• ${conf.map((c) => c.label).join('\n• ')}\n\nZapisać jako propozycję mimo to?`)) return;
+    const nb = await newBrainVersion(parseBrainText(paste.value), 'Import wklejonego mózgu', { activate: false });
+    paste.value = '';
+    toast(`Zapisano jako propozycję v${nb.version}. Porównaj i aktywuj w historii wersji.`);
+    renderTab();
+  } }, 'Importuj jako propozycję (bez aktywacji)'));
+
+  const versions = store.all('brains').sort((a, b) => b.version - a.version);
+  const diffBox = h('div');
+  const vlist = versions.map((b) => h('div', { class: `card ${b.status === 'active' ? 'ok' : ''}` },
+    h('div', {}, h('b', {}, `v${b.version} `), h('span', { class: `badge ${b.status === 'active' ? 'green' : b.status === 'proposed' ? 'amber' : ''}` }, b.status === 'active' ? 'aktywny' : b.status === 'proposed' ? 'propozycja' : 'archiwum'), h('span', { class: 'muted' }, fmtDate(b.created_at))),
+    h('div', { class: 'muted', style: 'margin-top:4px' }, b.note || ''),
+    h('div', { class: 'small-btns' },
+      b.status !== 'active' ? h('button', { onclick: () => { const d = diffLines(brainToText(cur), brainToText(b)); diffBox.replaceChildren(h('h3', {}, `Różnice: aktywny v${cur.version} → v${b.version}`), h('div', { class: 'diff' }, d.filter((x) => x.op !== '=').map((x) => h('div', { class: x.op === '+' ? 'add' : 'rem' }, `${x.op} ${x.line}`)))); diffBox.scrollIntoView({ behavior: 'smooth' }); } }, 'Porównaj') : null,
+      b.status !== 'active' ? h('button', { class: 'primary', onclick: async () => { if (confirm(`Aktywować mózg v${b.version}?`)) { await activateBrain(b); toast(`Aktywny mózg: v${b.version}`); renderTab(); } } }, b.status === 'proposed' ? 'Zatwierdź' : 'Przywróć') : null,
+      h('button', { class: 'ghost', onclick: () => shareFile(`alter-mozg-v${b.version}.json`, JSON.stringify(b, null, 2)) }, 'Eksportuj'))));
+
+  m.append(h('h2', {}, 'Mózg'),
+    h('div', { class: 'muted' }, `Aktywny: v${cur.version} — ${cur.note || ''}. Zasady nadrzędne (bezpieczeństwo, uprawnienia, prawdomówność) są stałe i nie da się ich nadpisać importem. To konfiguracja i pamięć — nie trenowanie modelu.`),
+    h('h3', {}, 'Modele AI'), renderModels(),
+    h('h3', {}, 'Instrukcje (edytor)'), editor,
+    h('h3', {}, 'Wklej cały mózg'), importBox,
+    h('h3', {}, 'Historia wersji'), h('div', {}, vlist), diffBox);
+}
+
+function renderModels() {
+  const wrap = h('div');
+  const cfg = engine.modelsCfg();
+  const keys = engine.keys();
+  for (const [p, info] of Object.entries(PROVIDERS)) {
+    const inp = h('input', { type: 'password', placeholder: keys[p] ? 'klucz zapisany (wklej nowy, aby zmienić)' : 'wklej klucz API', autocomplete: 'off' });
+    const status = h('div', { class: 'muted', style: 'margin-top:6px' }, keys[p] ? `Klucz zapisany. Ekonomiczny: ${cfg[p]?.economy || '?'} · Zaawansowany: ${cfg[p]?.advanced || '?'}` : 'Brak klucza.');
+    const selE = h('select', {}, (cfg[p]?.list || []).map((id) => h('option', { value: id }, id)));
+    const selA = h('select', {}, (cfg[p]?.list || []).map((id) => h('option', { value: id }, id)));
+    if (cfg[p]?.economy) selE.value = cfg[p].economy;
+    if (cfg[p]?.advanced) selA.value = cfg[p].advanced;
+    const saveSel = async () => { const c = engine.modelsCfg(); await store.setSetting('models', { ...c, [p]: { ...c[p], economy: selE.value, advanced: selA.value } }); toast('Zapisano wybór modeli.'); };
+    selE.onchange = saveSel; selA.onchange = saveSel;
+    wrap.append(h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('b', {}, info.label), h('a', { class: 'shrink', href: info.keyUrl, target: '_blank' }, 'wygeneruj klucz ↗')),
+      h('div', { class: 'row', style: 'margin-top:8px' }, inp, h('button', { class: 'shrink primary', onclick: async () => {
+        const k = inp.value.trim() || keys[p];
+        if (!k) return;
+        status.textContent = 'Sprawdzam klucz i pobieram listę modeli…';
+        try {
+          const list = await listModels(p, k);
+          const pick = pickModels(p, list);
+          const c = engine.modelsCfg();
+          await store.setSetting('keys', { ...engine.keys(), [p]: k });
+          await store.setSetting('models', { ...c, [p]: { list, economy: pick.economy, advanced: pick.advanced } });
+          await store.logEvent('integration.connected', { provider: p, models: list.length });
+          toast(`${info.label}: działa (${list.length} modeli).`);
+          renderTab();
+        } catch (e) { status.textContent = `Błąd: ${e.message}`; status.style.color = 'var(--red)'; }
+      } }, 'Zapisz i sprawdź')),
+      status,
+      cfg[p]?.list?.length ? h('div', { class: 'row', style: 'margin-top:8px' }, h('div', {}, h('div', { class: 'muted' }, 'ekonomiczny'), selE), h('div', {}, h('div', { class: 'muted' }, 'zaawansowany'), selA)) : null,
+      keys[p] ? h('button', { class: 'ghost', style: 'margin-top:8px', onclick: async () => { const k2 = { ...engine.keys() }; delete k2[p]; await store.setSetting('keys', k2); await store.logEvent('integration.disconnected', { provider: p }); renderTab(); } }, 'Odłącz') : null));
+  }
+  const routing = cfg.routing || {};
+  const keyed = engine.keyedProviders();
+  const mk = (tier) => { const s = h('select', {}, h('option', { value: '' }, 'automatycznie'), keyed.map((p) => h('option', { value: p }, PROVIDERS[p].label))); s.value = routing[tier] || ''; s.onchange = async () => { const c = engine.modelsCfg(); await store.setSetting('models', { ...c, routing: { ...(c.routing || {}), [tier]: s.value || undefined } }); toast('Zapisano routing.'); }; return s; };
+  wrap.append(h('div', { class: 'card' }, h('b', {}, 'Routing'), h('div', { class: 'muted', style: 'margin:4px 0 8px' }, 'Proste pytania → model ekonomiczny. Strategia, analizy, umowy, liczby → zaawansowany. Tryb Deep Analysis → dwa modele niezależnie + porównanie. Gdy dostawca nie odpowiada, ALTER przełącza się na kolejnego.'),
+    h('div', { class: 'row' }, h('div', {}, h('div', { class: 'muted' }, 'ekonomiczny'), mk('economy')), h('div', {}, h('div', { class: 'muted' }, 'zaawansowany'), mk('advanced')))));
+  return wrap;
+}
+
+// ---------- JA (tożsamość) ----------
+async function loadPrimaryPhoto() {
+  const p = identity.photos().find((x) => x.primary) || identity.photos()[0];
+  if (!p) { ui.photo = null; ui.face = null; return; }
+  const r = await identity.loadImage(p.id);
+  ui.photo = r?.img || null;
+  ui.face = p.face || null;
+}
+
+function renderMe(m) {
+  const photoInput = h('input', { type: 'file', accept: 'image/*', multiple: true, style: 'display:none' });
+  const grid = h('div', { class: 'photo-grid' });
+  const drawPhotos = async () => {
+    const ps = identity.photos();
+    const imgs = [];
+    for (const p of ps) {
+      const r = await identity.loadImage(p.id);
+      if (!r) continue;
+      const im = h('img', { src: r.url, class: p.primary ? 'primary' : '', title: p.face ? 'twarz wykryta' : 'twarzy nie wykryto' });
+      im.onclick = async () => { if (confirm('Ustawić jako główne zdjęcie postaci? (Anuluj = usuń zdjęcie)')) { await identity.setPrimaryPhoto(p.id); } else if (confirm('Usunąć to zdjęcie?')) { await store.del('media', p.id); } await loadPrimaryPhoto(); renderTab(); };
+      imgs.push(im);
+    }
+    grid.replaceChildren(...imgs);
+  };
+  photoInput.onchange = async () => {
+    for (const f of photoInput.files) {
+      toast('Analizuję twarz na urządzeniu…');
+      let face = null;
+      try {
+        const url = URL.createObjectURL(f); const img = new Image(); img.src = url; await img.decode();
+        face = await analyzePhoto(img);
+      } catch (e) { toast(`Analiza twarzy nieudana: ${e.message}`); }
+      await identity.addPhoto(f, face);
+      await store.logEvent('identity.photo_added', { face: !!face });
+      toast(face ? 'Zdjęcie dodane — twarz wykryta.' : 'Zdjęcie dodane, ale nie wykryto twarzy.');
+    }
+    await loadPrimaryPhoto();
+    renderTab();
+  };
+
+  const rep = identity.voiceReport();
+  const voiceList = h('div');
+  const drawVoice = () => voiceList.replaceChildren(...identity.voiceSamples().sort((a, b) => b.created_at.localeCompare(a.created_at)).map((v) => h('div', { class: 'card' },
+    h('div', {}, h('span', { class: 'badge gold' }, v.cat || 'nagranie'), h('span', { class: 'muted' }, `${(v.duration || 0).toFixed(1)} s · ${v.source}${v.quality?.clipping ? ' · przester' : ''}${v.quality?.tooQuiet ? ' · za cicho' : ''}${v.quality?.undecodable ? ' · nieodtwarzalne na tym urządzeniu' : ''}`)),
+    h('div', { class: 'small-btns' },
+      h('button', { onclick: async () => { const b = await store.readMedia(v.id); new Audio(URL.createObjectURL(new Blob([b], { type: v.mime }))).play(); } }, '▶ Odtwórz'),
+      h('button', { class: 'danger', onclick: async () => { if (confirm('Usunąć nagranie?')) { await store.del('media', v.id); renderTab(); } } }, 'Usuń')))));
+  drawVoice();
+  const audioInput = h('input', { type: 'file', accept: 'audio/*,video/mp4,.wav,.mp3,.m4a,.ogg,.opus,.mp4', multiple: true, style: 'display:none' });
+  audioInput.onchange = async () => { for (const f of audioInput.files) await identity.addVoiceFile(f, 'import'); await store.logEvent('identity.voice_imported', { files: audioInput.files.length }); renderTab(); };
+
+  const script = identity.VOICE_SCRIPT.map((s) => {
+    const b = h('button', {}, '● Nagraj');
+    b.onclick = async () => {
+      if (!identity.isRecording()) { try { await identity.startRecording(); b.textContent = '■ Zakończ'; b.classList.add('danger'); } catch (e) { toast(`Mikrofon: ${e.message}`); } }
+      else { await identity.stopRecording(s.cat, s.text); toast('Nagranie zapisane.'); renderTab(); }
+    };
+    return h('div', { class: 'card' }, h('span', { class: 'badge' }, s.cat), h('div', { class: 't', style: 'margin:6px 0' }, s.text), b);
+  });
+
+  const fl = h('div', { class: 'card' });
+  const drawFloat = async () => {
+    if (!floating.supported()) { fl.replaceChildren(h('b', {}, 'Pływająca głowa'), h('div', { class: 'muted' }, 'Dostępna w aplikacji Android. iOS nie pozwala aplikacjom wyświetlać okien nad innymi aplikacjami — tam docelowo Picture-in-Picture i Live Activity.')); return; }
+    const perm = await floating.hasPermission();
+    const showing = await floating.isShowing();
+    fl.replaceChildren(h('b', {}, 'Pływająca głowa nad innymi aplikacjami'),
+      h('div', { class: 'muted', style: 'margin:4px 0 8px' }, 'Dotknij głowy — ALTER otwiera się i słucha. Przytrzymaj — zmniejsz/przywróć. Przeciągnij — przesuń. W powiadomieniu: wycisz / zamknij.'),
+      !perm ? h('button', { class: 'primary', onclick: async () => { await floating.requestPermission(); toast('Włącz „ALTER AI” na liście i wróć do aplikacji.'); } }, 'Nadaj zgodę „Wyświetlanie nad innymi aplikacjami”') : null,
+      perm ? h('div', { class: 'row' },
+        h('button', { class: showing ? 'ghost' : 'primary', onclick: async () => { try { if (showing) await floating.hide(); else await floating.show(ui.photo ? bubbleImage(ui.photo, ui.face) : '', prefs().bubbleSize || 120); await store.logEvent(showing ? 'floating.hidden' : 'floating.shown'); setTimeout(drawFloat, 400); } catch (e) { toast(e.message); } } }, showing ? 'Ukryj głowę' : 'Pokaż głowę'),
+        h('select', { onchange: async (e) => { await setPrefs({ bubbleSize: Number(e.target.value) }); } }, [90, 120, 150, 190].map((s) => h('option', { value: s, ...(Number(prefs().bubbleSize || 120) === s ? { selected: true } : {}) }, `${s} dp`)))) : null);
+  };
+  drawFloat();
+
+  m.append(h('h2', {}, 'Moja cyfrowa tożsamość'),
+    h('div', { class: 'card warn' }, h('b', {}, 'Stan uczciwie: '), 'postać = portret 2.5D ze zdjęcia (wersja tymczasowa, nie 3D). Ruch ust jest zsynchronizowany czasowo z mową, nie fonetycznie. Głos = standardowy głos systemu (to NIE jest klon Twojego głosu). Pełny model 3D i klon głosu powstaną z Twoich nagrań w kolejnym etapie.'),
+    h('h3', {}, 'Zdjęcia twarzy'),
+    h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Najlepiej 10–20 ostrych zdjęć: przód, 45° w lewo i prawo, profile, światło dzienne. Analiza twarzy działa lokalnie na telefonie. Dotknij zdjęcia, aby ustawić je jako główne lub usunąć.'),
+    h('button', { class: 'primary', onclick: () => photoInput.click() }, '+ Dodaj zdjęcia'), photoInput, h('div', { style: 'height:8px' }), grid,
+    h('h3', {}, 'Głos'),
+    h('div', { class: `card ${rep.ready ? 'ok' : 'warn'}` }, h('b', {}, `${rep.seconds} s nagrań (${rep.count} plików)`), h('div', { class: 'muted', style: 'margin-top:4px' }, rep.todo.length ? rep.todo.map((t) => `• ${t}`).join('\n') : 'Materiał wystarczy do przygotowania klonu głosu.')),
+    h('button', { onclick: () => audioInput.click() }, '+ Importuj nagrania (WhatsApp: OPUS/OGG, M4A, MP3, WAV, MP4)'), audioInput,
+    h('h3', {}, 'Nagraj zdania'), h('div', {}, script),
+    h('h3', {}, 'Twoje nagrania'), voiceList,
+    h('h3', {}, 'Obecność w telefonie'), fl);
+  drawPhotos();
+}
+
+// ---------- USTAWIENIA ----------
+function renderSettings(m) {
+  const p = prefs();
+  const modeSeg = h('div', { class: 'seg' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (p.mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); renderTab(); } }, v.label)));
+  const notifCard = h('div', { class: 'card' }, 'Sprawdzam…');
+  notify.permissionState().then((s) => notifCard.replaceChildren(
+    h('div', { class: 'kv' }, h('span', {}, 'Powiadomienia'), h('span', { class: 'v' }, s.display), h('span', {}, 'Dokładne alarmy'), h('span', { class: 'v' }, s.exact)),
+    h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: async () => { await notify.requestPermission(); renderTab(); } }, 'Nadaj zgody'),
+      h('select', { onchange: async (e) => { const v = e.target.value === '' ? null : Number(e.target.value); await setPrefs({ briefingHour: v }); const r = await notify.scheduleBriefing(v); toast(r.scheduled ? `Poranny briefing codziennie o ${v}:00.` : `Briefing: ${r.reason}`); } },
+        h('option', { value: '' }, 'Poranny briefing: wył.'), [6, 7, 8, 9, 10].map((hh) => h('option', { value: hh, ...(p.briefingHour === hh ? { selected: true } : {}) }, `Poranny briefing ${hh}:00`)))),
+  ));
+  const costs = store.all('costs');
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const agg = {};
+  for (const c of costs.filter((c) => new Date(c.ts) >= monthStart)) { const a = (agg[c.provider] ||= { calls: 0, input: 0, output: 0, usd: 0 }); a.calls++; a.input += c.input || 0; a.output += c.output || 0; a.usd += c.usd || 0; }
+  const events = store.all('events').sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 60);
+
+  m.append(h('h2', {}, 'Ustawienia'),
+    h('h3', {}, 'Tryb ALTER'), modeSeg,
+    h('h3', {}, 'Głos'),
+    h('div', { class: 'card' },
+      h('label', { class: 'row' }, h('span', {}, 'Odpowiadaj głosem także na tekst'), h('input', { class: 'shrink', type: 'checkbox', style: 'width:auto', checked: p.autoSpeak, onchange: async (e) => setPrefs({ autoSpeak: e.target.checked }) })),
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('span', {}, 'Tempo mowy'), h('select', { onchange: async (e) => { await setPrefs({ voiceRate: Number(e.target.value) }); voice.configure({ rate: Number(e.target.value) }); } }, [0.85, 0.95, 1.0, 1.1, 1.2, 1.35].map((r) => h('option', { value: r, ...(Number(p.voiceRate || 1) === r ? { selected: true } : {}) }, `${r}×`))))),
+    h('h3', {}, 'Powiadomienia i inicjatywa'), notifCard,
+    h('h3', {}, 'Bezpieczeństwo'),
+    h('div', { class: `card ${p.killSwitch ? 'err' : ''}` },
+      h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setPrefs({ killSwitch: !p.killSwitch }); if (!p.killSwitch) { await voice.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz natychmiast')),
+      h('div', { class: 'small-btns' },
+        h('button', { onclick: async () => { await voice.stopAll(); setHandsFree(false); toast('Nasłuch i mowa zatrzymane.'); } }, '■ Zatrzymaj nasłuch'),
+        h('button', { onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj'),
+        h('button', { onclick: async () => { if (!confirm('Usunąć wszystkie klucze API (odłączyć wszystkie integracje)?')) return; await store.setSetting('keys', {}); await store.logEvent('integration.disconnected_all'); toast('Wszystkie integracje odłączone.'); renderTab(); } }, 'Odłącz wszystkie integracje'))),
+    h('div', { class: 'card' }, h('b', {}, 'Co trafia do dostawców modeli'), h('div', { class: 'muted', style: 'margin-top:6px' }, 'Do wybranego dostawcy (Google, OpenAI lub Anthropic) wysyłane są tylko: instrukcje mózgu, do 6–12 pasujących wpisów pamięci, lista otwartych zadań, ostatnie ~12 wiadomości rozmowy i Twoja wiadomość. Zdjęcia, nagrania głosu, dane twarzy i PIN nigdy nie opuszczają telefonu. Rozpoznawanie mowy realizuje systemowy silnik telefonu (na Androidzie zwykle usługa Google).')),
+    h('div', { class: 'card' }, h('b', {}, 'Kopia zapasowa i przeniesienie na inne urządzenie'), h('div', { class: 'muted', style: 'margin:6px 0' }, 'Plik jest zaszyfrowany Twoim PIN-em. Przywrócisz go na innym telefonie ekranem startowym („Mam kopię z innego urządzenia”).'),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => { const b = await store.exportBackup(); await shareFile(`alter-kopia-${new Date().toISOString().slice(0, 16).replace(':', '-')}.json`, JSON.stringify(b)); await store.logEvent('backup.exported'); } }, 'Utwórz kopię'),
+        h('button', { class: 'ghost', onclick: restoreFromBackup }, 'Przywróć'))),
+    h('div', { class: 'card err' }, h('b', {}, 'Usuń wszystkie dane'), h('div', { class: 'muted', style: 'margin:6px 0' }, 'Pamięć, rozmowy, zadania, mózgi, zdjęcia, nagrania, klucze. Nieodwracalne.'),
+      h('button', { class: 'danger', onclick: async () => { if (!confirm('Na pewno usunąć WSZYSTKIE dane ALTER z tego urządzenia?')) return; if (prompt('Wpisz USUŃ, aby potwierdzić:') !== 'USUŃ') return; await voice.stopAll(); await floating.hide(); await store.wipe(true); location.reload(); } }, 'Usuń wszystko')),
+    h('h3', {}, 'Koszty API (ten miesiąc, szacunek)'),
+    h('div', { class: 'card' }, Object.keys(agg).length ? h('div', { class: 'kv' }, Object.entries(agg).flatMap(([pp, a]) => [h('span', {}, `${PROVIDERS[pp]?.label || pp} · ${a.calls} wywołań · ${a.input + a.output} tokenów`), h('span', { class: 'v' }, `$${a.usd.toFixed(4)}`)])) : h('div', { class: 'muted' }, 'Brak wywołań w tym miesiącu.'),
+      h('div', { class: 'muted', style: 'margin-top:6px' }, 'Gemini w darmowej puli liczony jako 0. Ceny pozostałych to szacunek — rzeczywisty rachunek widać w panelu dostawcy.')),
+    h('h3', {}, 'Historia zdarzeń'),
+    h('div', { class: 'card', style: 'max-height:320px;overflow:auto' }, events.map((e) => h('div', { class: 'muted', style: 'padding:3px 0;border-bottom:1px solid var(--line)' }, `${fmtDate(e.ts)} · ${e.type}${e.detail && Object.keys(e.detail).length ? ` · ${JSON.stringify(e.detail).slice(0, 120)}` : ''}`))),
+    h('div', { class: 'muted', style: 'margin-top:12px;text-align:center' }, `ALTER AI ${APP_VERSION} · ${Capacitor.getPlatform()} · dane lokalne, szyfrowane`));
+}
+
+// ---------- cykl życia aplikacji ----------
+if (Capacitor.isNativePlatform()) {
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (!isActive) ui.bgAt = Date.now();
+    else if (ui.bgAt && store.isUnlocked() && Date.now() - ui.bgAt > 15 * 60_000) { voice.stopAll(); store.lock(); renderLock(true); }
+  });
+  CapApp.addListener('backButton', () => { if (ui.tab !== 'talk' && store.isUnlocked()) go('talk'); else CapApp.minimizeApp(); });
+}
+
+boot().catch((e) => { $app.textContent = `Błąd startu: ${e.message}`; });

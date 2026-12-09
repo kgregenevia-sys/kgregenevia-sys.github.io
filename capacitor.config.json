@@ -1,0 +1,9 @@
+{
+  "appId": "pl.matangel.alterai",
+  "appName": "ALTER AI",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_alter", "iconColor": "#C8A96A" }
+  }
+}
