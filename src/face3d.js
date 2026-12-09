@@ -18,6 +18,12 @@ async function triangles() {
   return TRIS;
 }
 
+// Otwory siatki MediaPipe (oczy, usta) — wypełniamy je teksturą ze zdjęcia
+const RING_EYE_L = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7];
+const RING_EYE_R = [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249];
+const RING_MOUTH = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95];
+const fan = (ring) => ring.slice(1, -1).map((v, i) => [ring[0], v, ring[i + 2]]);
+
 const EYE_UP_L = [246, 161, 160, 159, 158, 157, 173];
 const EYE_LO_L = [7, 163, 144, 145, 153, 154, 155];
 const EYE_UP_R = [466, 388, 387, 386, 385, 384, 398];
@@ -33,7 +39,7 @@ export class Face3DAvatar {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
-    this.camera.position.set(0, 0, 4.2);
+    this.camera.position.set(0, 0.05, 5.8);
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.55));
     const key = new THREE.DirectionalLight(0xfff2dc, 1.6); key.position.set(1.2, 1.4, 2.5); this.scene.add(key);
     const rim = new THREE.DirectionalLight(0xc8a96a, 0.9); rim.position.set(-2, 0.5, -1.5); this.scene.add(rim);
@@ -70,7 +76,7 @@ export class Face3DAvatar {
     });
     const idx = [];
     const v = (i) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
-    for (const [a, b, c] of tris) {
+    for (const [a, b, c] of [...tris, ...fan(RING_EYE_L), ...fan(RING_EYE_R), ...fan(RING_MOUTH)]) {
       const nrm = new THREE.Vector3().crossVectors(v(b).sub(v(a)), v(c).sub(v(a)));
       if (nrm.z >= 0) idx.push(a, b, c); else idx.push(a, c, b);
     }
@@ -98,6 +104,9 @@ export class Face3DAvatar {
     this.start();
   }
 
+  /** Poziom głośności mowy 0..1 (np. z nagrania) — usta poruszają się zgodnie z dźwiękiem. null = tryb rytmiczny. */
+  setAudioLevel(v) { this.audioLevel = v; }
+
   setState({ speaking, listening, word }) {
     if (speaking !== undefined) this.speaking = speaking;
     if (listening !== undefined) this.listening = listening;
@@ -113,7 +122,7 @@ export class Face3DAvatar {
   deform() {
     const pos = this.geo.attributes.position.array, base = this.base;
     pos.set(base);
-    const open = this.mouth * this.mouthW * 0.28;
+    const open = this.mouth * this.mouthW * 0.2;
     if (open > 0.0005) {
       const span = Math.max(0.05, this.lipY - this.chinY);
       for (let i = 0; i < 468; i++) {
@@ -136,8 +145,15 @@ export class Face3DAvatar {
 
   frame(now) {
     this.raf = requestAnimationFrame((t) => this.frame(t));
+    this.renderAt(now);
+  }
+
+  /** Jedna klatka dla zadanego czasu (używane też do nagrania pokazu). */
+  renderAt(now) {
     const t = (now - this.t0) / 1000;
-    if (this.speaking) {
+    if (this.audioLevel != null) {
+      this.mouthTarget = this.audioLevel;
+    } else if (this.speaking) {
       const syl = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 4.7) * Math.sin(t * 2 * Math.PI * 1.3 + 1);
       this.mouthTarget = Math.max(this.mouthTarget * 0.92, syl);
     } else this.mouthTarget *= 0.85;
@@ -156,3 +172,10 @@ export class Face3DAvatar {
 }
 
 export const faceTriangleCount = async () => (await triangles()).length;
+
+/** Eksport siatki 3D twarzy z teksturą do pliku GLB (do podglądu w dowolnej przeglądarce 3D). */
+export async function exportGLB(avatar) {
+  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+  const exp = new GLTFExporter();
+  return new Promise((res, rej) => exp.parse(avatar.mesh, (glb) => res(glb), rej, { binary: true }));
+}
