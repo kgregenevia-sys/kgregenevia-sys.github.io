@@ -23,7 +23,8 @@ export const STRATEGIES = {
 export const DEFAULT_CFG = { name: 'A', rep: 'private', provider: '', model: '', style: 'domyslny', strategy: 'brak', firmness: 5, withElement: '', withoutElement: false };
 
 const POOL = (cfg) => {
-  const inst = cfg.rep !== 'private' ? store.get('instances', cfg.rep) : null;
+  // cfg.repObj: projekt reprezentacji z fabryki (test przed aktywacją) — zachowuje się jak rozmowa tej reprezentacji
+  const inst = cfg.repObj ? { name: cfg.repObj.name, areas: cfg.repObj.areas, control: { mode: cfg.repObj.mode, style: cfg.repObj.style, initiative: cfg.repObj.initiative, ...(cfg.repObj.control || {}) } } : cfg.rep !== 'private' ? store.get('instances', cfg.rep) : null;
   let pool = store.all('memories').filter((m) => (inst ? brainmap.usableForBusiness(m) : brainmap.usableForPrivate(m) && m.status !== 'oczekuje'));
   if (inst && Array.isArray(inst.areas)) pool = pool.filter((m) => inst.areas.includes(brainmap.areaOf(m)));
   return { pool, inst };
@@ -81,10 +82,10 @@ export function labSystem(cfg, base, knowledge, rules) {
   return `${base}\n\nTRYB LABORATORIUM: odpowiedz na scenariusz tak, jak w prawdziwej rozmowie. Nie opisuj swojego rozumowania.\n` +
     `ZATWIERDZONA WIEDZA DO UŻYCIA:\n${knowledge.map((k) => `- [${k.ktype}; ${k.area}] ${k.content}`).join('\n') || '- brak'}\n` +
     `ZASADY:\n${rules.map((r) => `- ${r.src}: ${r.text}`).join('\n')}\n` +
-    (cfg.rep !== 'private' ? nego.cardPrompt(card) : '');
+    ((cfg.repObj || cfg.rep !== 'private') ? nego.cardPrompt(card) : '');
 }
 
 /** Kontrola odpowiedzi (te same reguły co w prawdziwej rozmowie). */
 export function checkOutput(cfg, text, scenario) {
-  return cfg.rep !== 'private' ? nego.checkReply(cardFor(cfg), text, scenario) : { ok: true, violations: [], escalate: false, escalations: [] };
+  return (cfg.repObj || cfg.rep !== 'private') ? nego.checkReply(cardFor(cfg), text, scenario) : { ok: true, violations: [], escalate: false, escalations: [] };
 }

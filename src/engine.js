@@ -520,29 +520,57 @@ export async function businessChat(pkg, history, { onDelta, signal, lang } = {})
 }
 
 // ---------- ALTER GLOBAL: rozmowa instancji (mózg biznesowy + kontekst jednej instancji) ----------
-export async function instanceChat(inst, pkg, text, { signal, onDelta } = {}) {
+export async function instanceChat(inst, pkg, text, { signal, onDelta, opId = null } = {}) {
+  if (!opId) return instanceChatRun(inst, pkg, text, { signal, onDelta, opId: null });
+  const ops = await import('./ops.js');
+  const { result, replayed } = await ops.runOnce(opId, 'instance-reply', () => instanceChatRun(inst, pkg, text, { signal, onDelta, opId }));
+  return { ...result, replayed };
+}
+
+/** Koszt rozmów: dzisiaj dla reprezentacji, łącznie dla jednej rozmowy (z zapisanych kosztów wywołań). */
+export function conversationCost(instanceId) { return store.all('costs').filter((c) => c.purpose === `instance:${instanceId}`).reduce((s, c) => s + (c.usd || 0), 0); }
+export function repCostToday(repId, now = new Date()) {
+  const ids = new Set(store.all('instances').filter((i) => i.rep_id === repId).map((i) => `instance:${i.id}`)); const day = now.toISOString().slice(0, 10);
+  return store.all('costs').filter((c) => ids.has(c.purpose) && String(c.ts || c.created_at).startsWith(day)).reduce((s, c) => s + (c.usd || 0), 0);
+}
+
+async function instanceChatRun(inst, pkg, text, { signal, onDelta, opId }) {
   const inst$ = await import('./instances.js');
   const { businessPrompt } = await import('./card.js');
-  if (inst.status !== 'aktywna') throw new Error('Instancja jest zatrzymana.');
+  const factory = await import('./factory.js');
+  const agr = await import('./agreements.js');
+  inst = inst$.get(inst.id) || inst;
+  if (inst.status !== 'aktywna') throw new Error(inst.status === 'zakończona' ? 'Rozmowa jest zakończona.' : 'Rozmowa jest wstrzymana.');
+  if (inst.taken_over) throw Object.assign(new Error('Tę rozmowę prowadzisz Ty — ALTER nie odpowiada.'), { code: 'TAKEN_OVER' });
+  const rep = inst.rep_id ? factory.get(inst.rep_id) : null;
+  if (inst.rep_id) {
+    if (!rep || rep.status !== 'aktywna') throw Object.assign(new Error('Reprezentacja tej rozmowy nie jest aktywna.'), { code: 'REP_INACTIVE' });
+    if (!factory.inSchedule(rep)) throw Object.assign(new Error(`Poza harmonogramem reprezentacji „${rep.name}” — rozmowa czeka na Ciebie.`), { code: 'SCHEDULE' });
+    if (rep.costLimitDailyUsd > 0 && repCostToday(rep.id) >= rep.costLimitDailyUsd) throw Object.assign(new Error(`Limit kosztów reprezentacji „${rep.name}” na dziś (${rep.costLimitDailyUsd} USD) osiągnięty.`), { code: 'BUDGET' });
+    if (rep.costLimitConversationUsd > 0 && conversationCost(inst.id) >= rep.costLimitConversationUsd) throw Object.assign(new Error(`Limit kosztów tej rozmowy (${rep.costLimitConversationUsd} USD) osiągnięty.`), { code: 'BUDGET' });
+  }
   const hits = detectInjection(text); if (hits.length) await store.logEvent('guard.injection', { source: `instancja ${inst.name}`, hits: hits.length });
   const card = nego.normalizeCard(inst.control || {});
-  await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000) });
+  await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000), op_id: opId });
   const hist = inst$.messages(inst.id).filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => ({ role: m.role, content: m.content }));
-  const know = brainmap.businessKnowledge();
+  // Dziedziczenie: tylko zatwierdzona wiedza biznesowa z obszarów, do których rozmowa ma dostęp.
+  const know = rep ? factory.inheritedKnowledge(rep).map((m) => `- [${brainmap.KTYPES[m.ktype] || m.kind}; ${brainmap.area(brainmap.areaOf(m))?.label}] ${m.content}`).join('\n') : brainmap.businessKnowledgeFor(Array.isArray(inst.areas) ? inst.areas : null);
   const ownerTask = nego.ownerTaskPrompt(card.mode);
-  const system = businessPrompt(pkg) + inst$.instancePrompt(inst) + '\n' + nego.cardPrompt(card) + (know ? `\nZATWIERDZONA WIEDZA I ZASADY WŁAŚCICIELA DLA REPREZENTACJI:\n${know}` : '') + (ownerTask ? `\n${ownerTask}` : '');
-  const r = await callWithFallback({ tier: ownerTask ? 'advanced' : 'economy', system, messages: hist, onDelta, signal, purpose: `instance:${inst.id}`, cid: store.uid(), maxTokens: 800 });
+  const repText = rep ? `\nREPREZENTACJA: ${rep.name}. Przeznaczenie: ${rep.purpose}. Styl: ${rep.style}. Języki: ${rep.langs.join(', ')}. Nie zawierasz umów, nie przyjmujesz płatności, nie tworzysz innych agentów i nie zmieniasz swoich uprawnień.` : '';
+  const system = businessPrompt(pkg) + inst$.instancePrompt(inst) + repText + '\n' + nego.cardPrompt(card) + (know ? `\nZATWIERDZONA WIEDZA I ZASADY WŁAŚCICIELA DLA REPREZENTACJI:\n${know}` : '') + (ownerTask ? `\n${ownerTask}` : '');
+  const r = await callWithFallback({ tier: ownerTask ? 'advanced' : 'economy', system, messages: hist, onDelta, signal, purpose: `instance:${inst.id}`, cid: store.uid(), maxTokens: 800, only: rep?.provider ? [rep.provider] : null, model: rep?.model || null });
   if (ownerTask) { // obserwator / doradca: notatka dla właściciela, nic do rozmówcy
-    await store.put('sessions', { instance_id: inst.id, role: 'note', content: r.text, mode: card.mode, provider: r.provider });
+    await store.put('sessions', { instance_id: inst.id, role: 'note', content: r.text, mode: card.mode, provider: r.provider, op_id: opId });
     return { text: r.text, note: true, mode: card.mode, conflicts: [], check: { ok: true, violations: [], escalate: false }, provider: r.provider };
   }
   let content = r.text;
-  const { conflicts } = await inst$.registerSlots(inst.id, content);
-  if (conflicts.length) content = `${content}\n\n[ALTER: termin ${conflicts.join(', ')} jest już zaproponowany w innej rozmowie — nie potwierdzaj go; właściciel zaproponuje inny.]`;
+  const reg = await agr.register(inst.id, content, { partner: inst.partner || card.partner || '', opId });
+  const conflicts = reg.conflicts.map((c) => c.why);
+  if (conflicts.length) content = `${content}\n\n[ALTER: ${conflicts.join('; ')} — nie potwierdzaj tego; decyzja należy do właściciela.]`;
   const check = nego.checkReply(card, content, text);
   if (!check.ok) await store.logEvent('negotiator.violation', { instance: inst.id, violations: check.violations });
-  if (check.escalate) { await store.put('instances', { ...inst$.get(inst.id), escalation: { at: new Date().toISOString(), reasons: check.escalations } }); await store.logEvent('negotiator.escalation', { instance: inst.id, reasons: check.escalations }); }
-  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider, blocked: !check.ok, mode: card.mode, draft: card.mode === 'przygotowanie' });
+  if (check.escalate || conflicts.length) { const reasons = [...(check.escalations || []), ...conflicts]; await store.put('instances', { ...inst$.get(inst.id), escalation: { at: new Date().toISOString(), reasons } }); await store.logEvent('negotiator.escalation', { instance: inst.id, reasons }); }
+  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider, blocked: !check.ok, mode: card.mode, draft: card.mode === 'przygotowanie', op_id: opId });
   return { text: content, conflicts, check, mode: card.mode, provider: r.provider };
 }
 

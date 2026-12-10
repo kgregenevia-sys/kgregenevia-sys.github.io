@@ -24,15 +24,19 @@ export async function stop(id) {
   await store.logEvent('instance.stopped', { id });
 }
 export async function stopAll() { for (const i of list().filter((x) => x.status === 'aktywna')) await stop(i.id); }
+export async function takeOver(id, on = true) { const i = get(id); if (i) await store.put('instances', { ...i, taken_over: !!on, taken_at: on ? new Date().toISOString() : null }); await store.logEvent('instance.takeover', { id, on }); }
+export async function end(id) { aborters.get(id)?.abort(); const i = get(id); if (i) await store.put('instances', { ...i, status: 'zakończona', ended_at: new Date().toISOString() }); await store.logEvent('instance.ended', { id }); }
 export async function resume(id) { const i = get(id); if (i) await store.put('instances', { ...i, status: 'aktywna' }); }
 export async function remove(id) { await stop(id); for (const m of messages(id)) await store.del('sessions', m.id); await store.del('instances', id); }
 
 // ---------- rejestr zobowiązań (terminy proponowane przez instancje) ----------
 const SLOT_RE = /\b(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?\s*(?:,|o|at|um|à|alle|в|في)?\s*(\d{1,2})[:.](\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/gi;
-export function extractSlots(text, year = new Date().getFullYear()) {
+export function extractSlots(text, year = null, now = new Date()) {
   const out = [];
   for (const m of String(text).matchAll(SLOT_RE)) {
-    const [y, mo, d, h, mi] = m[6] ? [m[6], m[7], m[8], m[9], m[10]] : [m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : year, m[2], m[1], m[4], m[5]];
+    // bez roku: najbliższa przyszła data (15.01 napisane w grudniu = styczeń następnego roku)
+    const auto = (mo_, d_) => { const y0 = year ?? now.getFullYear(); return year != null || new Date(y0, +mo_ - 1, +d_, 23, 59) >= now ? y0 : y0 + 1; };
+    const [y, mo, d, h, mi] = m[6] ? [m[6], m[7], m[8], m[9], m[10]] : [m[3] ? (m[3].length === 2 ? `20${m[3]}` : m[3]) : auto(m[2], m[1]), m[2], m[1], m[4], m[5]];
     if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31 || +h > 23) continue;
     out.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')} ${String(h).padStart(2, '0')}:${mi}`);
   }
@@ -48,7 +52,7 @@ export async function registerSlots(instanceId, text) {
   if (fresh.length) await store.setSetting('commitments', [...cur, ...fresh.map((slot) => ({ slot, instance_id: instanceId, at: new Date().toISOString(), status: 'zaproponowany' }))]);
   return { slots, conflicts };
 }
-export const takenSlots = (instanceId) => commitments().filter((c) => c.instance_id !== instanceId).map((c) => c.slot);
+export const takenSlots = (instanceId) => [...new Set([...commitments().filter((c) => c.instance_id !== instanceId).map((c) => c.slot), ...store.all('agreements').filter((a) => a.kind === 'termin' && a.status !== 'anulowane' && a.instance_id !== instanceId).map((a) => a.value)])];
 
 /** Zasady instancji dodawane do mózgu biznesowego. */
 export function instancePrompt(inst) {

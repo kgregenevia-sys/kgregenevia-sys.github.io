@@ -206,3 +206,15 @@ details.card > summary { cursor: pointer; font-weight: 600; min-height: 28px; }
 .ing-st.on { color: var(--text); background: #2fa58a33; }
 .ing-q { border-color: #e08a50; }
 .ing-consent { border-color: var(--gold); }
+/* ORDER 002 — fabryka i centrum rozmów */
+.wiz-steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 8px; }
+.wiz-st { min-width: 34px; padding: 6px 0; border-radius: 10px; font-size: 13px; }
+.wiz-st.on { background: var(--gold); color: #fff; }
+.wiz-st.done { border-color: #2fa58a; }
+.teach-pick.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold) inset; }
+.conv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; }
+.conv { border-left: 4px solid #2fa58a; }
+.conv.risk-mid { border-left-color: #d9a441; }
+.conv.risk-hi { border-left-color: #e0603f; }
+.conv-last { white-space: pre-wrap; padding: 6px 8px; margin: 6px 0; border-radius: 10px; background: var(--panel2); }
+.badge.risk-b-ok { background: #2fa58a33; } .badge.risk-b-mid { background: #d9a44133; } .badge.risk-b-hi { background: #e0603f33; }

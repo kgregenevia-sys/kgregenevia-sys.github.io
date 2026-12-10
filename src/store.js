@@ -8,7 +8,7 @@ const DB_VER = 3;
 export const COLLECTIONS = ['memories', 'tasks', 'messages', 'brains', 'events', 'costs', 'settings', 'media', 'health', 'projects', 'clients', 'finance', 'instances', 'sessions', 'queue',
   // rc.3 (schemat 3): materiały do nauki, rejestr ustaleń, dziennik operacji (idempotencja), wersje reprezentacji,
   // integracje, cykl sprzedaży, dostawcy, aktywa/produkty, zapotrzebowania, wiadomości wideo
-  'materials', 'agreements', 'ops', 'repversions', 'connectors', 'deals', 'partners', 'assets', 'demands', 'videos'];
+  'materials', 'agreements', 'ops', 'reps', 'repversions', 'connectors', 'deals', 'partners', 'assets', 'demands', 'videos'];
 
 let db = null;
 let key = null;

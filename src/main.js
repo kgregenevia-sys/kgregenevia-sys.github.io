@@ -37,6 +37,8 @@ import * as nego from './negotiator.js';
 import { dashboard } from './home.js';
 import * as brain2 from './ui/brain2.js';
 import * as learn2 from './ui/learn2.js';
+import * as agents2 from './ui/agents2.js';
+import * as ops from './ops.js';
 
 const APP_VERSION = core.APP_VERSION;
 const $app = document.getElementById('app');
@@ -161,6 +163,8 @@ const DRAWER = [
     ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Kontrola jakości i ruchu.'],
     ['mirror', '◫', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo.'],
     ['apihub', '♪', 'Mój głos', 'Twój klon głosu, języki z rzeczywistym testem, próbki za zgodą, serwer głosu.'],
+    ['factory', '🏭', 'Fabryka reprezentacji', 'Utwórz nowego ALTER: Negocjator, Dyrektor Handlowy, Analityk, Tłumacz… — test i aktywacja przez Ciebie.'],
+    ['conversations', '💬', 'Centrum rozmów', 'Wszystkie rozmowy naraz: etap, ryzyko, ustalenia, decyzje, następny krok; przejmij, wstrzymaj, zakończ.'],
     ['instances', '⧉', 'Moje instancje', 'Rozmowy naraz w wielu językach — każda z własną kartą sterowania (negocjator).'],
     ['card', '◇', 'Moja wizytówka', 'Twój przedstawiciel AI dla klientów: zakres informacji, linki z terminem, QR.'],
     ['video', '▶', 'Wiadomości wideo', 'Twój wizerunek mówiący Twoim głosem — stan modułu.'],
@@ -203,6 +207,13 @@ function openDrawer() {
     h('div', { class: 'seg', style: 'padding:0 4px' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (prefs().mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); close(); renderShell(); } }, v.label))));
   document.body.append(back, dr);
 }
+/** Globalny STOP (jedna implementacja dla pulpitu, Centrum Stwórcy, Bezpieczeństwa i ustawień agenta):
+ *  zatrzymuje mowę i wszystkie rozmowy, anuluje oczekujące operacje, oznacza wykonane działania zewnętrzne jako nieodwracalne. */
+async function setGlobalStop(on) {
+  await setPrefs({ killSwitch: !!on });
+  if (on) { await voice.stopAll(); await inst.stopAll(); await ops.cancelPending('globalny STOP'); setHandsFree(false); await floating.hide(); }
+  await store.logEvent('security.global_stop', { on: !!on });
+}
 function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; ui.tab = tab; if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`); renderShell(); }
 // Bezpośrednie linki do ekranów (#brainmap, #memory…) — tylko po odblokowaniu
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (store.isUnlocked() && t && t !== ui.tab && SCREENS[t]) go(t); });
@@ -212,9 +223,9 @@ function renderTab() {
   (SCREENS[ui.tab] || renderTalk)(m);
 }
 const SCREENS = {};
-const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p) };
+const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
+function registerScreens() { Object.assign(SCREENS, { factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
 }
 
 // ---------- ROZMOWA ----------
@@ -733,7 +744,7 @@ function renderSettingsBase(m) {
     h('h3', {}, 'Powiadomienia i inicjatywa'), notifCard,
     h('h3', {}, 'Bezpieczeństwo'),
     h('div', { class: `card ${p.killSwitch ? 'err' : ''}` },
-      h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setPrefs({ killSwitch: !p.killSwitch }); if (!p.killSwitch) { await voice.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz natychmiast')),
+      h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setGlobalStop(!p.killSwitch); await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz natychmiast')),
       h('div', { class: 'small-btns' },
         h('button', { onclick: async () => { await voice.stopAll(); setHandsFree(false); toast('Nasłuch i mowa zatrzymane.'); } }, '■ Zatrzymaj nasłuch'),
         h('button', { onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj'),
@@ -1304,7 +1315,7 @@ function instanceCard(x, pkg) {
     log.append(bubble('user', t)); const b = bubble('assistant', '…'); log.append(b);
     const ctrl = new AbortController(); inst.registerAbort(x.id, ctrl);
     try {
-      const r = await engine.instanceChat(inst.get(x.id), pkg, t, { signal: ctrl.signal, onDelta: (d, full) => { if (full) b._body.textContent = full; } });
+      const r = await engine.instanceChat(inst.get(x.id), pkg, t, { opId: `${x.id}:${inst.messages(x.id).length}:${t.length}:${t.slice(0, 40)}`, signal: ctrl.signal, onDelta: (d, full) => { if (full) b._body.textContent = full; } });
       b._body.textContent = (r.note ? `[${nego.MODES[r.mode].label} — tylko dla Ciebie]\n` : r.mode === 'przygotowanie' ? '[Szkic do edycji — nie wysyłam]\n' : '') + r.text;
       if (r.check && !r.check.ok) toast(`Zatrzymane przez kartę: ${r.check.violations.join(', ')} — nie wysyłaj bez poprawki.`);
       if (r.check?.escalate) toast(`Eskalacja: ${r.check.escalations.join(', ')} — przejmij rozmowę.`);
@@ -1448,7 +1459,7 @@ function renderGuardian(m) {
   const check = h('div');
   const delBtn = (label, desc, fn) => h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, label), h('button', { class: 'shrink danger', onclick: async () => { const ok = await pinGate(`PIN — ${label}`); if (!ok) return; const n = await fn(); await store.logEvent('guardian.deleted', { what: label, count: n }); toast(`Usunięte (${n}).`); renderTab(); } }, 'Usuń')), h('div', { class: 'muted' }, desc));
   m.append(h('h2', {}, 'Bezpieczeństwo'),
-    sec('⏻ Globalny wyłącznik', h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setPrefs({ killSwitch: !p.killSwitch }); if (!p.killSwitch) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz wszystko')), h('div', { class: 'muted' }, 'Zatrzymuje rozmowę, nasłuch, kolejkę agenta i wszystkie instancje.')),
+    sec('⏻ Globalny wyłącznik', h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setGlobalStop(!p.killSwitch); await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz wszystko')), h('div', { class: 'muted' }, 'Zatrzymuje rozmowę, nasłuch, kolejkę agenta i wszystkie instancje.')),
     sec('🔐 Dostęp', h('div', { class: 'muted' }, 'PIN + szyfrowanie AES-GCM (klucz z PIN-u, 310 000 iteracji). Blokada po 15 min w tle. Biometria urządzenia: niedostępna w tej wersji (wymaga modułu natywnego).'), h('button', { style: 'margin-top:6px', onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj teraz')),
     sec('🛡 Ochrona instrukcji', h('div', { class: 'muted' }, 'Tekst z ekranu, wklejone dokumenty i wiadomości rozmówców są oznaczane jako dane — nie polecenia. Zmiany mózgu blokują próby obejścia zasad.'), inj.length ? inj.map((e) => h('div', { class: 'muted' }, `${String(e.ts).slice(0, 16)} · wykryto w: ${e.detail?.source}`)) : h('div', { class: 'muted' }, 'Brak wykrytych prób.')),
     sec('🧪 Samokontrola', h('button', { onclick: async () => {
@@ -1501,7 +1512,7 @@ function homeStrip() {
   const row = (x) => h('div', { class: `hs-row${x.urgent ? ' urgent' : ''}`, onclick: () => go(x.go) }, h('b', {}, x.t), x.d ? h('div', { class: 'muted' }, x.d) : null);
   const grp = (title, items, empty) => h('details', { class: 'hs-grp', ...(title.startsWith('Co wymaga') && items.length ? { open: true } : {}) }, h('summary', {}, `${title} (${items.length})`), items.length ? items.map(row) : h('div', { class: 'muted', style: 'padding:4px 2px' }, empty));
   box.append(grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'),
-    h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setPrefs({ killSwitch: on }); if (on) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));
+    h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setGlobalStop(on); await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));
   return box;
 }
 
@@ -1599,7 +1610,7 @@ function renderCreator(m) {
   const brains = store.all('brains').sort((a, b) => b.version - a.version);
   const areaChanges = brainmap.AREAS.map((a) => [a, brainmap.versions(a.id).filter((x) => !x.undone)]).filter(([, v]) => v.length);
   m.append(h('h2', {}, 'Centrum Stwórcy'), h('div', { class: 'muted' }, 'Twoja nadrzędna rola. Żaden agent, model AI ani importowany dokument nie zmienia tych ustawień — tylko Ty, z PIN-em.'),
-    sec('⏻ Globalny wyłącznik', h('button', { class: p.killSwitch ? 'primary' : 'danger', style: 'width:100%', onclick: async () => { const on = !p.killSwitch; await setPrefs({ killSwitch: on }); if (on) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on, from: 'creator' }); renderTab(); } }, p.killSwitch ? 'Włącz aktywność ALTER' : 'Zatrzymaj całą aktywność')),
+    sec('⏻ Globalny wyłącznik', h('button', { class: p.killSwitch ? 'primary' : 'danger', style: 'width:100%', onclick: async () => { const on = !p.killSwitch; await setGlobalStop(on); await store.logEvent('security.kill_switch', { on, from: 'creator' }); renderTab(); } }, p.killSwitch ? 'Włącz aktywność ALTER' : 'Zatrzymaj całą aktywność')),
     sec('🔐 Uprawnienia i agenci', h('div', {}, `Autonomia agenta: ${agent.autonomy()}/10 · aktywne instancje: ${store.all('instances').filter((i) => i.status === 'aktywna').length}`), h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: () => go('agent') }, 'Uprawnienia i autonomia →'), h('button', { onclick: () => go('instances') }, 'Instancje →'))),
     sec('⛔ Blokowanie integracji', h('div', { class: 'muted', style: 'margin-bottom:4px' }, 'Zablokowana integracja nie jest używana, nawet jeśli ma klucz.'), blocks),
     sec('🔗 Linki publiczne wizytówki', links.length ? links.map((l) => h('div', { class: 'row list-item' }, h('span', { class: 'grow' }, `${l.label} · ${cardM.linkStatus(l)}`), l.revoked ? null : h('button', { class: 'shrink danger', onclick: async () => { const c = cardM.card(); c.links = c.links.map((x) => (x.id === l.id ? { ...x, revoked: true } : x)); await cardM.saveCard(c); toast('Link unieważniony — wyeksportuj pakiet do serwera.'); renderTab(); } }, 'Unieważnij'))) : h('div', { class: 'muted' }, 'Brak linków.'), h('button', { style: 'margin-top:6px', onclick: () => go('card') }, 'Nowy link i pakiet →')),

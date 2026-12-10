@@ -154,7 +154,7 @@ test('T23/T24: 4 równoległe instancje — oddzielne historie, wspólny rejestr
   await Promise.all(xs.map((x, i) => store.put('sessions', { instance_id: x.id, role: 'user', content: `wiadomość ${langs[i]}` })));
   for (const x of xs) { const ms = inst.messages(x.id); assert.equal(ms.length, 1); assert.ok(ms[0].content.endsWith(x.lang)); }
   assert.deepEqual((await inst.registerSlots(xs[0].id, 'Proponuję 14.01 10:00.')).conflicts, []);
-  assert.deepEqual((await inst.registerSlots(xs[1].id, 'Wie wäre es am 14.01 um 10:00?')).conflicts, ['2027-01-14 10:00'.replace('2027', String(new Date().getFullYear()))]);
+  assert.deepEqual((await inst.registerSlots(xs[1].id, 'Wie wäre es am 14.01 um 10:00?')).conflicts, [`${new Date() > new Date(new Date().getFullYear(), 0, 14, 23, 59) ? new Date().getFullYear() + 1 : new Date().getFullYear()}-01-14 10:00`]); // najbliższy przyszły 14.01
   assert.match(inst.instancePrompt(xs[2]), /NIE proponuj.*14 10:00/s);
   assert.doesNotMatch(inst.instancePrompt(xs[2]), /wiadomość en/);
   await inst.stop(xs[3].id); assert.equal(inst.get(xs[3].id).status, 'zatrzymana');
