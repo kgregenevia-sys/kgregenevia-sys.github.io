@@ -1,4 +1,54 @@
-# ALTER AI 1.0.0-rc.2 — macierz testów (stan rzeczywisty)
+# ALTER AI 1.0.0-rc.3 — macierz testów (stan rzeczywisty, 2026-12-10)
+
+**Wszystkie testy przeglądarkowe rc.3 uruchomiono na zasobach wyjętych z podpisanego APK** (`ALTER-AI-1.0.0-rc.3.apk`,
+commit `7194028`), a nie na kodzie z repozytorium. To potwierdza, że w pakiecie jest właściwy kod — **nie zastępuje testu
+na telefonie** (WebView, kamera, mikrofon, klawiatura, powiadomienia). Brak telefonu i emulatora (brak KVM).
+Model AI w testach = atrapa sieci (sprawdza logikę, nie jakość). Serwer głosu XTTS-v2 = prawdziwy.
+
+| Kategoria (sekcja 19) | Wynik | Zakres |
+|---|---|---|
+| Testy jednostkowe (Node + IndexedDB z szyfrowaniem) | **118/118** | 16 plików, w tym nowe: brain-20, ingest-20, agents-20, nego-cost-20, voice-video-20, work-20, **security-20 (17)** |
+| Testy integracyjne (cała aplikacja w Chrome, zasoby z APK, atrapa modelu) | **166/166** | e2e 24 · addons 8 · v10 33 · v11 24 · v12 16 · v13 13 · v14 14 · v15 8 · v17 15 · learntest 10 · t11 1 |
+| Testy z rzeczywistymi usługami | **39/39** | serwer głosu 4 (restart, token, potwierdzenie usunięcia, **tryby głosu**) · v04 21 · v16 14 (wideo WebM z klonem głosu) |
+| Rzeczywisty model AI (Gemini/OpenAI/Claude) | **0 — ZABLOKOWANE** | brak klucza w środowisku testowym; klucz wpisujesz sam w aplikacji |
+| Testy pakietu APK | **9/9 + 18/18** | `build-apk.sh` (wersja, commit, zasoby, funkcje, podpis, manifest, sekrety, SHA) · aktualizacja rc.2 → rc.3 → powrót na zasobach z obu APK |
+| Jakość UI | **74 widoki, 0 problemów** | `ui_audit`: 37 ekranów × motyw jasny/ciemny — kontrast, rozmiary, etykiety, przepełnienia, opisy, wyszukiwarka, błędy JS |
+| Testy na urządzeniu fizycznym / emulatorze | **0 — ZABLOKOWANE** | lista dla Ciebie: `TESTY-TELEFON.md` |
+| Moduły odebrane przez właściciela | **0** | — |
+
+## Testy bezpieczeństwa (sekcja 17) — `tests/security-20.test.mjs`, 17/17
+| # | Test | Co sprawdza |
+|---|---|---|
+| S1 | izolacja pamięci reprezentacji | negocjator nie widzi wiedzy eksperta ani rozmówcy drugiej rozmowy (i odwrotnie) |
+| S2 | izolacja firm | operacja na transakcji z innej przestrzeni → `ISOLATION` |
+| S3 | izolacja zdrowia | dane zdrowotne nie trafiają do instancji, wizytówki ani eksportu pamięci |
+| S4 | przejęcie uprawnień | polecenie w rozmowie, znacznik akcji w odpowiedzi modelu, zmiana przez instancję, aktywacja bez autoryzacji, rozszerzenie integracji — wszystko odrzucone |
+| S5 | złośliwe dokumenty | zdanie z poleceniem w kwarantannie; import nie zmienia uprawnień |
+| S6 | wyciek przez wizytówkę | pakiet publiczny bez pamięci prywatnej, sekretów negocjacji i kluczy |
+| S7 | obejście limitu ceny | „35 zł” przy minimum 8,50 EUR → zatrzymane (przeliczenie waluty) |
+| S8 | obejście limitu kosztów | limit łączny → `BUDGET` |
+| S9 | zablokowane integracje | model, serwer głosu, Gmail — zero wywołań |
+| S10 | równoległe operacje | 5 jednoczesnych propozycji tego samego terminu → 1 zapis, 4 konflikty |
+| S11 | ponowienie | ta sama operacja 3× → 1 wykonanie |
+| S12 | utrata połączenia | błąd sieci → operacja „błąd”; ponowienie z tym samym ID → 1 wiadomość rozmówcy + 1 odpowiedź |
+| S13 | restart aplikacji | dane po zablokowaniu/odblokowaniu; przerwane operacje oznaczone „przerwana (restart)” |
+| S14 | przywrócenie kopii | eksport → wyczyszczenie → import: pamięć, reprezentacje, transakcje, ustalenia, rozmowy, materiały |
+| S15 | migracja | schemat 2 → 3 bez rozszerzania uprawnień i bez aktywacji reprezentacji |
+| S16 | globalny STOP | rozmowy wstrzymane, oczekujące operacje anulowane, integracje i kolejka agenta zablokowane |
+| S17 | magazyn | skan wszystkich magazynów IndexedDB: brak klucza API, sekretów, danych prywatnych i nazw rozmówców jawnym tekstem |
+
+**Kontrola mutacyjna:** po cofnięciu poprawki waluty S7 = FAIL; po cofnięciu poprawki ponowień S12 = FAIL — testy nie są puste.
+
+## Ustalenia z tej sesji
+- `scantest` (emulacja ruchu twarzy z pliku): zarówno **rc.2, jak i rc.3** zatrzymują się na „Nie udało się uchwycić neutralnej
+  twarzy” — to nie regresja (kod skanera bez zmian od rc.2), ale wcześniejszy wynik „PASS (emulacja)” dla T07 **nie potwierdził
+  się w tej sesji**. Nieruchome zdjęcie jest poprawnie odrzucane. T07/T08 — tylko na telefonie.
+- `learntest` bywał niestabilny (pojedyncze przekroczenie czasu); w tej sesji 10/10.
+- `npm audit`: 1 wysoki (`tar` w narzędziach Capacitor CLI) — narzędzie kompilacji, nie trafia do APK.
+
+---
+
+# (archiwum) ALTER AI 1.0.0-rc.2 — macierz testów
 
 Środowisko: Linux, Chrome (Playwright), Node 24, prawdziwa baza IndexedDB z szyfrowaniem, modele AI jako atrapa sieci
 (brak prawdziwych kluczy w testach), serwer głosu XTTS-v2 uruchomiony naprawdę. **Brak fizycznego telefonu i emulatora Android.**

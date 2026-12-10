@@ -2,7 +2,7 @@
 # widok listy, „Rozwijaj mój mózg” (7 informacji przed zapisem, zatwierdzenie), powiązania i odbiorcy wiedzy w obszarze,
 # Laboratorium (symulacja regułowa vs rzeczywiste wywołanie — atrapa Gemini po sieci), „Co ALTER o mnie rozumie”,
 # zrzuty w jasnym i ciemnym motywie. Model Gemini = atrapa sieciowa (sprawdza logikę, nie jakość odpowiedzi).
-import asyncio, json, re, sys
+import asyncio, json, os, re, sys
 from playwright.async_api import async_playwright
 R = []
 def check(n, ok, d=""): R.append(ok); print(("PASS " if ok else "FAIL ") + n + (f" — {d}" if d else ""), flush=True)
@@ -20,8 +20,9 @@ async def gemini(route):
 
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-        ctx = await b.new_context(viewport={"width": 412, "height": 880}, locale="pl-PL")
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"], slow_mo=int(os.environ.get("SLOWMO", "0")))
+        rec = os.environ.get("REC")  # REC=<katalog> → nagranie wideo działania mózgu
+        ctx = await b.new_context(viewport={"width": 412, "height": 880}, locale="pl-PL", **({"record_video_dir": rec, "record_video_size": {"width": 412, "height": 880}} if rec else {}))
         page = await ctx.new_page(); errs = []; page.on("pageerror", lambda e: errs.append(str(e)))
         page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
         await page.route(re.compile(r"generativelanguage\.googleapis\.com"), gemini)
@@ -99,6 +100,6 @@ async def main():
         await page.click("main >> text=Mapa"); await W(300)
         await page.screenshot(path=f"{SHOTS}/r3_07_mapa_ciemny.png", full_page=True)
         check("brak błędów JavaScript", not errs, "; ".join(errs)[:200])
-        await b.close()
+        await ctx.close(); await b.close()
     print(f"WYNIK: {sum(R)}/{len(R)} PASS")
 asyncio.run(main())

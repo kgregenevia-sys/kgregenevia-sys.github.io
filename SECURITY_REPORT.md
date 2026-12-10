@@ -1,4 +1,4 @@
-# ALTER AI 1.0.0-rc.2 — raport bezpieczeństwa
+# ALTER AI 1.0.0-rc.3 — raport bezpieczeństwa
 
 | Obszar | Rozwiązanie | Weryfikacja |
 |---|---|---|
@@ -22,6 +22,18 @@ Wynik skanu `dist/` i APK pod kątem wzorców kluczy (AIza…, sk-…, ghp_…, 
 - Klucze modeli są używane bezpośrednio z telefonu (brak własnego pośrednika) — limity kosztów ograniczają skutki wycieku.
 - Serwer głosu: token przesyłany w nagłówku — używać wyłącznie HTTPS.
 - Licencja XTTS-v2 jest niekomercyjna — przed komercjalizacją wymiana silnika głosu.
+
+## Zmiany w 1.0.0-rc.3 (ORDER 002, sekcja 17) — `tests/security-20.test.mjs` 17/17
+- **Izolacja**: reprezentacje widzą tylko obszary przypisane w Fabryce i własną rozmowę; firmy w osobnych przestrzeniach (`ISOLATION`); zdrowie poza instancjami, wizytówką i eksportem.
+- **Uprawnienia**: tylko właściciel zmienia konfigurację reprezentacji; aktywacja i rozszerzenie uprawnień (także integracji) wymagają autoryzacji PIN-em; instancja nie tworzy agentów.
+- **Dokumenty**: dokument jest źródłem danych, nie poleceń — zdania z instrukcjami trafiają do kwarantanny; prywatne materiały do modelu tylko po zgodzie z pokazanym zakresem.
+- **Negocjacje**: wartości poufne nie trafiają do modelu; wycieki przez tłumaczenie, parafrazę, walutę, jednostkę, załącznik są zatrzymywane; minimum ceny sprawdzane po przeliczeniu waluty; niepewna ocena → decyzja właściciela.
+- **Koszty**: rezerwacja maksymalnego kosztu przed każdym wywołaniem; limity łączny/dzienny/miesięczny/na reprezentację/na rozmowę; zablokowany dostawca nie jest omijany przez automatyczne przełączanie.
+- **Operacje**: ID operacji (ponowienie nie dubluje wiadomości ani wywołań), blokada współbieżności rejestru ustaleń, oznaczanie operacji przerwanych restartem; globalny STOP anuluje oczekujące, a już wykonane oznacza jako nieodwracalne.
+- **Magazyn**: test S17 skanuje wszystkie magazyny IndexedDB — brak jawnego klucza API, sekretów, danych prywatnych i nazw rozmówców.
+- **Ograniczenie**: klucz szyfrujący pochodzi z PIN-u (PBKDF2 + AES-GCM); **Android Keystore nie jest używany** — propozycja na etap D (moduł natywny).
+- **Kompilacja**: `scripts/build-apk.sh` odrzuca APK z kluczem API, tokenem, hasłem podpisu, nagraniami głosu/wideo lub zdjęciami właściciela.
+- **Serwer głosu**: manifest próbek (brak cichej utraty po restarcie), usuwanie wymaga potwierdzenia `confirm=USUN`, wszystkie wywołania z tokenem.
 
 ## Zmiany w 1.0.0-rc.2
 - Wnioski AI i importy nigdy nie zmieniają mózgu bez zatwierdzenia; obszary Bezpieczeństwo i Uprawnienia są dla nich zablokowane (test brain-10).

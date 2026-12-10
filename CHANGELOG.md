@@ -1,5 +1,29 @@
 # Zmiany
 
+## 1.0.0-rc.3 — 2026-12-10 (DEVELOPMENT ORDER 002 — etap C+: rozwój mózgu, autonomii i komunikacji)
+- **Mapa mózgu**: węzły z ikoną, kategorią i liczbami z danych; przybliżanie i przesuwanie; układ pionowy na telefon; widok listy (5 kategorii);
+  powiązania między obszarami wyłącznie z danych (wspólne pojęcia, przeniesienia, sprzeczności); „kto korzysta” z wiedzy obszaru.
+- **Rozwijaj mój mózg**: 11 typów nauki; przed zapisem podgląd: czego się nauczę, gdzie trafi, na jakiej podstawie, co zmieni, kto zobaczy, sprzeczności.
+- **Naucz się z materiałów**: PDF (warstwa tekstu, numer strony), DOCX, TXT, CSV, XLSX, EML, eksport WhatsApp; 8 widocznych etapów;
+  duplikaty, błędy odczytu, dane przestarzałe, sprzeczności; polecenia w dokumentach trafiają do kwarantanny; zgoda i zakres przed wysłaniem do modelu.
+- **Laboratorium mózgu**: te same scenariusze dla różnych konfiguracji obok siebie; symulacja regułowa wyraźnie oddzielona od wywołania modelu.
+- **Co ALTER o mnie rozumie**: zatwierdzona wiedza osobno, hipotezy osobno, bez diagnoz.
+- **Fabryka reprezentacji**: kreator 12 kroków, 9 szablonów, wersje konfiguracji i przywracanie, aktywacja tylko przez Ciebie, harmonogram i limity kosztów.
+- **Centrum rozmów**: wszystkie rozmowy naraz (etap, ryzyko, decyzje, następny krok, tłumaczenie); przejmij / wstrzymaj / zakończ;
+  wspólny rejestr ustaleń (terminy, wyłączność, ceny, stany); ID operacji — ponowienie nie dubluje wiadomości ani wywołań.
+- **Negocjator**: pełna karta (strategia, warunki, płatność, moment zatwierdzenia, sekrety), „Przygotuj mnie do rozmowy”,
+  wykrywanie wycieku przez tłumaczenie, parafrazę, walutę, jednostkę, załącznik; minimum ceny sprawdzane po przeliczeniu waluty.
+- **Mój głos**: panel serwera (model, próbki, jakość, języki z rzeczywistym statusem, czas, przyczyna błędu), tryby głosu, manifest próbek
+  (brak cichej utraty po restarcie), usuwanie na żądanie, pliki uruchomienia na Twoim komputerze.
+- **Wiadomości wideo**: tekst → głos (klon) → animowana postać 3D → napisy → plik WebM; tła, kadry, formaty, biblioteka, znak AI; udostępnienie tylko z PIN-em.
+- **Połączenia**: Gmail, Kalendarz, AUREU, WhatsApp — uprawnienia minimalne, szkic → zatwierdzenie, dziennik, rozłączenie (bez tokenów = niepołączone).
+- **Cykl sprzedaży**: 10 etapów, dostawcy, produkty i aktywa, zapotrzebowania, dopasowania, wynagrodzenia (5 stanów), osobne przestrzenie firm.
+- **Centrum kosztów**: limity łączny/dzienny/miesięczny/na reprezentację/na rozmowę, rezerwacja kosztu przed wywołaniem, faktury vs szacunek, blokada dostawcy.
+- **Pulpit**: szybkie przyciski, stan usług, okazje, terminy płatności. **UI**: opis i „?” na każdym ekranie, wprowadzenie, wstecz, kontrast w obu motywach.
+- **Bezpieczeństwo**: 17 testów sekcji 17; przerwane operacje oznaczane po restarcie; globalny STOP anuluje oczekujące operacje.
+- **Kompilacja**: `scripts/build-apk.sh` — weryfikacja wersji, commitu, zasobów, funkcji, podpisu, sekretów i SHA (przyczyna identycznego SHA w rc.2: `BUILD_CONTROL.md`).
+- **Dane**: schemat 3 (migracja rc.2 → rc.3 bez rozszerzania uprawnień; przetestowana na zasobach z obu APK).
+
 ## 1.0.0-rc.2 — 2026-12-10 (MASTER DEVELOPMENT ORDER 1.0, etap B: fundament cyfrowego mózgu)
 - **Mapa mózgu (02)**: 15 obszarów w dwóch półkulach; każdy obszar pokazuje 10 części (rola, zawartość, typy wiedzy, źródła,
   historia, oczekujące, wpływ, sprzeczności, wersje, dostęp); zatwierdź / edytuj / odrzuć / przetestuj (symulacja przed–po) /

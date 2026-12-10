@@ -37,6 +37,7 @@ async def main():
         check("wprowadzenie: 4 kroki, potem znika z pulpitu", steps == 4 and "Pierwszy raz w ALTER?" not in await page.inner_text(".homestrip"))
         await drawer("Cykl sprzedaży"); await page.click("header.top .help-btn"); await W(200)
         t = await page.inner_text(".help-box"); check("pomoc kontekstowa: opis bieżącego ekranu", "Pomoc: Cykl sprzedaży" in t and "Lead → płatność" in t)
+        await page.screenshot(path="/home/claude/e2e/r3_52_pomoc.png")
         await page.keyboard.press("Escape"); await W(200)
         # --- Połączenia ---
         await drawer("Połączenia"); g = page.locator("[data-connector=gmail]")
@@ -77,6 +78,7 @@ async def main():
         await page.select_option("main select >> nth=0", label="AUREU"); await W(300); t = await main_t()
         check("izolacja firm: AUREU nie widzi transakcji ani dopasowań EYFEL", "Rossmann" not in t and "Brak dopasowań" in t)
         await page.click("main >> text=Lejek"); t = await main_t(); check("izolacja firm: lejek AUREU pusty", "EYFEL — 2 palety" not in t)
+        await page.click("nav.tabs >> text=Start"); await W(600); await page.screenshot(path="/home/claude/e2e/r3_00_pulpit.png", full_page=True)
         # --- wstecz ---
         await drawer("Moja pamięć"); await drawer("Laboratorium mózgu"); await page.keyboard.press("Escape"); await W(400)
         check("wstecz wraca do poprzedniego ekranu (nie na Start)", (await page.inner_text("main h2")).strip() == "Pamięć")

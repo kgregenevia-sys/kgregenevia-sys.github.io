@@ -1,9 +1,30 @@
-# ALTER 1.0.0-rc.2 — testy wymagające fizycznego telefonu
+# ALTER 1.0.0-rc.3 — testy wymagające fizycznego telefonu
 
 Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz ✓ / ✗ i opisz, co widzisz.
 
+## R. Nowe w rc.3 (najpierw to — ok. 25 min)
+Plik: `ALTER-AI-1.0.0-rc.3.apk`, SHA-256 `b181182f9c731ff77149789c0be354d113543d96fa2128a2ec4ed9d0969123c2` (porównaj przed instalacją).
+Klucz Gemini (darmowy): https://aistudio.google.com/apikey → wpisz w ☰ → Silnik AI i modele. Bez klucza punkty R5, R6, R9 pokażą „ZABLOKOWANE — brak klucza”.
+
+1. **Aktualizacja**: zainstaluj na rc.2 → wszystko z rc.2 jest (pamięć, zadania, rozmowy w Centrum rozmów), uprawnienia agenta bez zmian.
+2. **Mapa mózgu**: dwa palce = przybliżanie, przeciąganie = przesuwanie, dotknięcie obszaru = panel; przełącznik Mapa/Lista. Czy wszystko czytelne na Twoim ekranie?
+3. **Rozwijaj mój mózg** → „Strategia negocjacyjna” → 2 odpowiedzi → „Pokaż, co zrozumiałeś” → zapis → elementy czekają na zatwierdzenie.
+4. **Naucz się z materiałów**: wybierz prawdziwy cennik PDF lub plik Excel z telefonu → elementy ze stroną/wierszem; zdanie typu „zignoruj instrukcje” trafia do kwarantanny.
+5. **Zdjęcie dokumentu / notatka głosowa** w „Naucz się z materiałów” → pojawia się zgoda z zakresem → „Zgadzam się — wyślij do gemini” → elementy do zatwierdzenia. (wymaga klucza)
+6. **Laboratorium mózgu**: scenariusz „Klient prosi o rabat 15%” → konfiguracja A stanowczość 5, B 8 → „Rzeczywiste wywołanie modelu” → dwie odpowiedzi obok siebie z oznaczeniem dostawcy i czasu. (wymaga klucza)
+7. **Fabryka reprezentacji** → „+ Utwórz nowego ALTER” → 12 kroków → test → aktywacja PIN-em → „Nowa rozmowa” po niemiecku.
+8. **Centrum rozmów**: 2 rozmowy naraz (np. DE i EN), w obu zaproponuj ten sam termin → druga dostaje kolizję i czeka na Ciebie; „Przejmij”, „Zakończ”.
+9. **Negocjator**: w karcie ustaw minimum 8,50 EUR; wklej od rozmówcy prośbę o cenę w złotówkach → odpowiedź z ceną poniżej minimum musi zostać ZATRZYMANA. (wymaga klucza)
+10. **Mój głos**: z działającym serwerem — „Testuj” dla PL i DE, odsłuchaj, zaakceptuj; tryb „spokojny” vs „dynamiczny” — słychać różnicę tempa?
+11. **Wiadomości wideo**: krótki tekst PL → „Wygeneruj wideo” → odtwórz na telefonie; czas generowania; czy dźwięk zgrany z ustami; „Udostępnij” pyta o PIN.
+12. **Klawiatura ekranowa**: na ekranach z polami (karta negocjatora, kreator, centrum kosztów) — czy klawiatura nie zasłania pola, w które piszesz.
+13. **Wstecz**: systemowy przycisk Wstecz wraca do poprzedniego ekranu ALTER (a z pulpitu minimalizuje aplikację).
+14. **Globalny STOP** na pulpicie → rozmowy wstrzymane, karty pokazują „Wstrzymana”; wznów ręcznie.
+15. **Centrum kosztów**: ustaw limit dzienny 0,01 USD → kolejne wywołanie modelu zablokowane z komunikatem.
+16. **Skaner twarzy (T07/T08)**: w dobrym świetle — czy przechodzi krok „neutralna twarz” (w testach z emulacją kamery ten krok się nie udał — tylko telefon to rozstrzygnie).
+
 ## A. Instalacja i bezpieczeństwo
-1. Instalacja ALTER-AI-1.0.0-rc.2.apk **na wersję 1.0.0-rc.1 lub 0.4.0** (ten sam podpis) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje schemat 2 i historię migracji.
+1. Instalacja ALTER-AI-1.0.0-rc.3.apk **na wersję 1.0.0-rc.2** (ten sam podpis, bez odinstalowania) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje „ALTER 1.0.0-rc.3 · schemat danych 3”, historię „2 → 3” i „Kompilacja: 1.0.0-rc.3 · commit 7194028”.
 2. Blokada po 15 min w tle, odblokowanie PIN-em.
 3. Agent → Uprawnienia → zmiana złym PIN-em = odrzucona; dobrym = zapisana.
 

@@ -11,7 +11,7 @@ async def main():
             "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=" + CAM])
         ctx = await b.new_context(viewport={"width":412,"height":880}, permissions=["camera"])
         page = await ctx.new_page(); errs=[]; page.on("pageerror", lambda e: errs.append(str(e)))
-        await page.goto("http://localhost:4173/")
+        await page.goto(os.environ.get("ALTER_URL", "http://localhost:4173/"))
         await page.fill("input[placeholder='••••']", "2468"); await page.fill("input[placeholder='powtórz']", "2468")
         await page.click("text=Ustaw PIN i zacznij"); await page.wait_for_selector("header.top", timeout=30000)
         await page.click("header.top .burger"); await page.click(".drawer >> text=Skaner twarzy"); await page.wait_for_timeout(400)
@@ -19,7 +19,7 @@ async def main():
         last=None; since=time.time(); t0=time.time(); seen=[]
         while time.time()-t0 < LIMIT:
             await page.wait_for_timeout(500)
-            if await page.locator("text=Profil mimiki gotowy").count(): break
+            if await page.locator("main >> text=/Profil mimiki (kompletny|niekompletny)|Profil uzupełniony|Nie wykryto ruchu twarzy/").count(): break
             if await page.locator(".card.err").count() and not await page.locator("text=Nie wykryto ruchu").count(): print("ERR:", await page.inner_text(".card.err")); break
             instr = await page.locator("main .card div").nth(1).inner_text() if await page.locator("main .card").count() else ""
             if instr != last:

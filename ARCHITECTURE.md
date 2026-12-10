@@ -61,3 +61,21 @@ zakazane tematy, widełki cen, informacje poufne i jawne, warunki eskalacji, try
 odpowiedź przechodzi `checkReply` (cena poza widełkami, temat zakazany, dane poufne, zobowiązania) przed pokazaniem. Wykrycie
 warunku eskalacji ustawia flagę na instancji i wpis „Rozmowy do przejęcia” na pulpicie. Tryby obserwator i doradca nie tworzą
 żadnej treści dla rozmówcy; przygotowanie tworzy szkic do edycji; autonomia działa tylko w kanale linku wizytówki.
+
+## Moduły dodane w 1.0.0-rc.3 (schemat danych 3)
+| Plik | Odpowiedzialność | Kolekcje |
+|---|---|---|
+| `src/ui/kit.js` | wspólne elementy UI (h, toast, sekcje) | — |
+| `src/ui/brain2.js` | mapa SVG (zoom, przesuwanie, układ pionowy), lista, Rozwijaj, Laboratorium, „Co ALTER o mnie rozumie” | memories |
+| `src/lab.js`, `src/mirror.js` | scenariusze i symulacja regułowa; zestawienie zatwierdzone vs hipotezy | — |
+| `src/ingest.js`, `src/pdfloader.js`, `src/ui/learn2.js` | odczyt PDF/DOCX/TXT/CSV/XLSX/EML/WhatsApp, kwarantanna poleceń, duplikaty, przestarzałe dane, zgoda | materials |
+| `src/factory.js`, `src/ui/agents2.js` | szablony, kreator 12 kroków, wersje konfiguracji, aktywacja, harmonogram | reps, repversions |
+| `src/convcenter.js`, `src/agreements.js`, `src/ops.js` | Centrum rozmów; rejestr ustaleń z wykrywaniem kolizji; ID operacji, blokady, anulowanie, odzyskanie po restarcie | agreements, ops |
+| `src/leak.js`, `src/prep.js` | wykrywanie wycieku (liczby słownie, waluty, jednostki, marże), „Przygotuj mnie do rozmowy” | — |
+| `src/video.js`, `src/ui/video2.js` | wideo: canvas + klon głosu + napisy + znak AI → WebM | videos |
+| `src/ui/voice2.js`, `server/voice/app.py` | panel głosu; serwer XTTS z manifestem próbek, trybami głosu, diagnostyką | — |
+| `src/connect.js`, `src/sales.js`, `src/ui/work2.js` | konektory (szkic → zatwierdzenie, dziennik); cykl sprzedaży z rejestrami per przestrzeń firmy | connectors, deals, partners, assets, demands |
+| `src/ui/costs.js` | Centrum kosztów (limity, rezerwacje, faktury, blokada dostawcy) | costs |
+
+Jedna ścieżka wywołań modelu tekstowego (`engine.callWithFallback`) i jedna multimodalna (`engine.mediaCall`) — obie sprawdzają
+blokadę dostawcy i budżet przy **każdej** próbie (także przy ponowieniu i zapasie).

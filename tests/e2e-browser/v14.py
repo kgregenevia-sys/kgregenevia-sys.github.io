@@ -21,7 +21,7 @@ async def gemini(route):
 async def main():
     rec = os.environ.get("REC")
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"], slow_mo=int(os.environ.get("SLOWMO", "0")))
         ctx = await b.new_context(viewport={"width": 412, "height": 880}, locale="pl-PL", **({"record_video_dir": rec, "record_video_size": {"width": 412, "height": 880}} if rec else {}))
         page = await ctx.new_page(); errs = []; page.on("pageerror", lambda e: errs.append(str(e)))
         page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))

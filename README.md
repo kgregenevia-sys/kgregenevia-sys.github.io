@@ -6,6 +6,12 @@ Repozytorium nie zawiera danych właściciela ani kluczy.
 
 
 
+## 1.0.0-rc.3 (Release Candidate)
+Rozbudowany mózg (mapa z zoomem i listą, powiązania z danych, „Rozwijaj mój mózg”, Laboratorium, „Co ALTER o mnie rozumie”),
+nauka z dokumentów i korespondencji, Fabryka reprezentacji, Centrum rozmów z rejestrem ustaleń, pełna karta negocjatora,
+panel „Mój głos”, wiadomości wideo, Połączenia, Cykl sprzedaży, Centrum kosztów, testy bezpieczeństwa i kontrolowana kompilacja APK.
+Raport etapu: `RAPORT_ROZWOJOWY_1.0.0-rc.3.md` · rejestr: `MODULE_REGISTRY.md` · kompilacja: `BUILD_CONTROL.md`.
+
 ## 1.0.0-rc.2 (Release Candidate)
 Nowe: mapa mózgu (15 obszarów, zatwierdzanie i cofanie zmian), zakresy pamięci, karta sterowania rozmową (negocjator),
 pulpit Start, Centrum Stwórcy, 5 sekcji nawigacji. Raport etapu: `RAPORT_ROZWOJOWY_1.0.0-rc.2.md`.
