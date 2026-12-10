@@ -1,5 +1,15 @@
 # Zmiany
 
+## 1.0.0-rc.4 — 2026-12-10 (etap D: pierwsze testy z prawdziwym modelem Gemini)
+- **Wybór modeli po rzeczywistym sprawdzeniu** przy zapisie klucza: 8 krótkich zapytań, wynik widoczny przy kluczu (działa / wycofany / poza darmową pulą / dzienny limit). Wycofane `gemini-2.5-*` nie są już wybierane.
+- **Zapasowy model tego samego dostawcy**: wycofany (404), przeciążony (503) albo z wyczerpanym limitem (429) → kolejny działający model; limit dzienny = model pomijany do resetu (północ czasu USA, 9:00 w Polsce), limit 0 = niedostępny na koncie. Blokada dostawcy i limit kosztów sprawdzane przed każdą próbą; model wymuszony w Laboratorium nigdy nie jest podmieniany.
+- **Klucze Google `AQ.…`** rozpoznawane przez wszystkie filtry sekretów (wizytówka, dziennik, kontrola APK, test magazynu).
+- **Negocjator**: próg ceny liczony za sztukę (karton, cena łączna), cena rozmówcy przytoczona przy odmowie nie jest ofertą, ujawnienie własnego progu zatrzymywane, wyłączność trafia do Ciebie, zasady z mózgu są wewnętrzne.
+- **Rozmowy w obcych językach**: zdanie o tożsamości AI gotowe w 17 językach; odpowiedź z polskim fragmentem (np. „500 sztuk”) zatrzymywana do poprawki.
+- **Nagrania**: dosłowna transkrypcja w języku oryginału, zdanie na linię z czasem; odczyt i transkrypcja na najlepszym działającym modelu; słownik nazw własnych z zatwierdzonej wiedzy + poprawka pisowni (fonetyka kolońska), każda poprawka widoczna.
+- **Wideo**: przycisk „Przetłumacz treść na wybrany język” (oryginał widoczny).
+- **Testy**: `tests/real/real-gemini.mjs` (prawdziwy model; klucz poza repozytorium), `models-21` (14), `v18` (7), rozszerzony `security-20` (18).
+
 ## 1.0.0-rc.3 — 2026-12-10 (DEVELOPMENT ORDER 002 — etap C+: rozwój mózgu, autonomii i komunikacji)
 - **Mapa mózgu**: węzły z ikoną, kategorią i liczbami z danych; przybliżanie i przesuwanie; układ pionowy na telefon; widok listy (5 kategorii);
   powiązania między obszarami wyłącznie z danych (wspólne pojęcia, przeniesienia, sprzeczności); „kto korzysta” z wiedzy obszaru.

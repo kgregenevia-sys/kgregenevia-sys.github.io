@@ -10,6 +10,7 @@ def sse(text):
     return "".join("data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": text[i:i + 30]}]}}]}) + "\r\n\r\n" for i in range(0, len(text), 30)) + "data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": ""}]}, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20}}) + "\r\n\r\n"
 async def gemini(route):
     req = route.request
+    if req.method == "POST" and "Odpowiedz: ok" in (req.post_data or ""): return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}))  # sprawdzenie modelu przy zapisie klucza (rc.4)
     if req.method == "GET": return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}))
     body = json.loads(req.post_data or "{}"); BODIES.append(body); sysT = body["systemInstruction"]["parts"][0]["text"]
     if "modułem nauki ALTER" in sysT: t = json.dumps({"understood": "Negocjujesz twardo i krótko.", "items": [{"content": "Negocjuję tylko z osobą decyzyjną", "area": "negocjacje", "ktype": "zasada", "why": "rozmowa"}, {"content": "Piszę krótkie maile po imieniu", "area": "komunikacja", "ktype": "preferencja", "why": "rozmowa"}]}, ensure_ascii=False)

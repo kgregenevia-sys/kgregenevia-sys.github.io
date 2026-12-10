@@ -1,4 +1,11 @@
-# ALTER AI 1.0.0-rc.3 — raport bezpieczeństwa
+# ALTER AI 1.0.0-rc.4 — raport bezpieczeństwa
+
+## Zmiany w 1.0.0-rc.4 (testy z prawdziwym modelem)
+- Nowy format kluczy Google `AQ.…` był **niewidoczny** dla filtrów sekretów (wizytówka, maskowanie dzienników, kontrola APK, test S17) — naprawione i objęte testami (M9, S17).
+- Podczas pracy fragment prawdziwego klucza właściciela trafił do dwóch lokalnych commitów testów. Wykryte przed jakimkolwiek wypchnięciem i spakowaniem: pliki zastąpione syntetycznym kluczem, commity usunięte z lokalnej historii (`reflog expire` + `gc --prune`), skan każdego 6-znakowego fragmentu klucza w repozytorium, wynikach, logach i APK: **0 trafień**. Klucz jest przechowywany wyłącznie poza repozytorium (plik z uprawnieniami 600) i nie jest wypisywany w wynikach testów.
+- Zapas modeli działa wyłącznie w obrębie dostawcy, który nie jest zablokowany; limit kosztów sprawdzany przed każdą próbą (M6, M7).
+- Negocjacje: zamknięte obejście progu ceny przez zmianę jednostki i cenę łączną; ujawnienie własnego progu traktowane jak wyciek (S7, S7b).
+- Lista nazw własnych wysyłana razem z nagraniem do transkrypcji jest pokazywana w zakresie zgody (`v18`).
 
 | Obszar | Rozwiązanie | Weryfikacja |
 |---|---|---|

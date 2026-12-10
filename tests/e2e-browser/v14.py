@@ -11,6 +11,7 @@ REPLIES = {"en": "We can deliver next week. Meeting 15.01 10:00?", "de": "Gerne.
 def sse(t): return "data: " + json.dumps({"candidates": [{"content": {"parts": [{"text": t}]}, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 80, "candidatesTokenCount": 20}}) + "\r\n\r\n"
 async def gemini(route):
     req = route.request
+    if req.method == "POST" and "Odpowiedz: ok" in (req.post_data or ""): return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}))  # sprawdzenie modelu przy zapisie klucza (rc.4)
     if req.method == "GET": return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}))
     body = json.loads(req.post_data or "{}"); BODIES.append(body); sysT = body["systemInstruction"]["parts"][0]["text"]
     await asyncio.sleep(0.3)

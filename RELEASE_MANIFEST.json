@@ -1,45 +1,45 @@
 {
   "app": "ALTER AI",
-  "version": "1.0.0-rc.3",
+  "version": "1.0.0-rc.4",
   "channel": "Release Candidate",
   "date": "2026-12-10",
   "android": {
     "package": "pl.matangel.alterai",
-    "versionCode": 8,
-    "versionName": "1.0.0-rc.3",
-    "apk": "ALTER-AI-1.0.0-rc.3.apk",
-    "sha256": "b181182f9c731ff77149789c0be354d113543d96fa2128a2ec4ed9d0969123c2",
+    "versionCode": 9,
+    "versionName": "1.0.0-rc.4",
+    "apk": "ALTER-AI-1.0.0-rc.4.apk",
+    "sha256": "46efea3a19c2490f8f86887263e3c208d721ea87863ea15e3f6d19ab2fb45996",
     "signingCertSha256": "ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc",
     "updatesFrom": [
+      "1.0.0-rc.3",
       "1.0.0-rc.2",
       "1.0.0-rc.1",
       "0.4.0"
     ],
-    "codeCommit": "7194028c4edf2e7a08f92122bdc39da96911b6a7",
+    "codeCommit": "4a3acb3ddce0e1e6b75752e9e6daaccadbb312f0",
     "buildControl": "scripts/build-apk.sh (BUILD_CONTROL.md)"
   },
   "ios": {
     "project": "ios/App",
     "marketingVersion": "1.0.0",
-    "build": "BLOCKED — wymaga macOS; CURRENT_PROJECT_VERSION 8"
+    "build": "BLOCKED — wymaga macOS; CURRENT_PROJECT_VERSION 9"
   },
   "dataSchema": 3,
   "coreApi": "1.0",
   "rollbackPoint": {
-    "tag": "rp-rc2-przed-order-002",
-    "commit": "v1.0.0-rc.2",
-    "bundle": "backup/alter-ai-v1.0.0-rc.2.bundle",
-    "apk": "ALTER-AI-1.0.0-rc.2.apk",
-    "previous": "v1.0.0-rc.1"
+    "tag": "v1.0.0-rc.3",
+    "apk": "ALTER-AI-1.0.0-rc.3.apk",
+    "bundle": "backup/alter-ai-v1.0.0-rc.3.bundle"
   },
   "tests": {
-    "unit": "118/118 (security-20: 17/17)",
-    "integration_apk_assets": "166/166",
-    "real_services": "39/39 (XTTS: serwer 4, v04 21, v16 14)",
-    "real_ai_model": "0 — BLOCKED (brak klucza)",
-    "upgrade_rc2_rc3_apk_assets": "18/18",
+    "unit": "133/133",
+    "integration_apk_assets": "173/173",
+    "real_ai_model": "Gemini (darmowa pula): R0–R9, N1–N6 6/6, języki 17/17 — po poprawkach",
+    "real_services_voice": "39/39 (rc.3, kod głosu bez zmian)",
+    "upgrade_rc3_rc4_apk_assets": "13/13",
     "ui_audit": "74 widoki, 0 problemów",
     "build_apk_checks": "9/9",
+    "key_fragment_scan_apk": "0",
     "physical_device": "0 — BLOCKED",
     "owner_accepted_modules": 0
   },
@@ -74,8 +74,8 @@
     "ODEBRANE": []
   },
   "registry": {
-    "original": "108/137 (78.8%)",
-    "extensions": "60/71",
-    "extended": "168/208 (80.8%)"
+    "original": "114/137 (83.2%)",
+    "extensions": "65/71",
+    "extended": "179/208 (86.1%)"
   }
 }

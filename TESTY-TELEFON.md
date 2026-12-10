@@ -1,12 +1,17 @@
-# ALTER 1.0.0-rc.3 — testy wymagające fizycznego telefonu
+# ALTER 1.0.0-rc.4 — testy wymagające fizycznego telefonu
 
 Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz ✓ / ✗ i opisz, co widzisz.
 
-## R. Nowe w rc.3 (najpierw to — ok. 25 min)
-Plik: `ALTER-AI-1.0.0-rc.3.apk`, SHA-256 `b181182f9c731ff77149789c0be354d113543d96fa2128a2ec4ed9d0969123c2` (porównaj przed instalacją).
+## K. Klucz Gemini (najpierw to — 3 min)
+1. ☰ → Silnik AI i modele → wklej swój klucz `AQ.…` → „Zapisz i sprawdź”. Pod kluczem pojawi się lista sprawdzonych modeli: ✓ działa / ✗ wycofany / ✗ limit 0 / ⚠ dzienny limit.
+2. Uwaga: 10.12 dzienny limit modeli `gemini-3.x-flash` (20 zapytań na model) został zużyty przez moje testy — wraca o **9:00 czasu polskiego**. Do tego czasu ALTER pracuje na modelach `flash-lite` (to normalne, sam się przełącza).
+3. Napisz „Cześć” → odpowiedź przychodzi; w ☰ → Centrum kosztów widać model, który odpowiedział.
+
+## R. Nowe w rc.3 (ok. 25 min)
+Plik: `ALTER-AI-1.0.0-rc.4.apk`, SHA-256 `46efea3a19c2490f8f86887263e3c208d721ea87863ea15e3f6d19ab2fb45996` (porównaj przed instalacją).
 Klucz Gemini (darmowy): https://aistudio.google.com/apikey → wpisz w ☰ → Silnik AI i modele. Bez klucza punkty R5, R6, R9 pokażą „ZABLOKOWANE — brak klucza”.
 
-1. **Aktualizacja**: zainstaluj na rc.2 → wszystko z rc.2 jest (pamięć, zadania, rozmowy w Centrum rozmów), uprawnienia agenta bez zmian.
+1. **Aktualizacja**: zainstaluj na rc.3 (lub rc.2) → wszystko z poprzedniej wersji jest (pamięć, zadania, rozmowy w Centrum rozmów), uprawnienia agenta bez zmian.
 2. **Mapa mózgu**: dwa palce = przybliżanie, przeciąganie = przesuwanie, dotknięcie obszaru = panel; przełącznik Mapa/Lista. Czy wszystko czytelne na Twoim ekranie?
 3. **Rozwijaj mój mózg** → „Strategia negocjacyjna” → 2 odpowiedzi → „Pokaż, co zrozumiałeś” → zapis → elementy czekają na zatwierdzenie.
 4. **Naucz się z materiałów**: wybierz prawdziwy cennik PDF lub plik Excel z telefonu → elementy ze stroną/wierszem; zdanie typu „zignoruj instrukcje” trafia do kwarantanny.
@@ -24,7 +29,7 @@ Klucz Gemini (darmowy): https://aistudio.google.com/apikey → wpisz w ☰ → S
 16. **Skaner twarzy (T07/T08)**: w dobrym świetle — czy przechodzi krok „neutralna twarz” (w testach z emulacją kamery ten krok się nie udał — tylko telefon to rozstrzygnie).
 
 ## A. Instalacja i bezpieczeństwo
-1. Instalacja ALTER-AI-1.0.0-rc.3.apk **na wersję 1.0.0-rc.2** (ten sam podpis, bez odinstalowania) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje „ALTER 1.0.0-rc.3 · schemat danych 3”, historię „2 → 3” i „Kompilacja: 1.0.0-rc.3 · commit 7194028”.
+1. Instalacja ALTER-AI-1.0.0-rc.4.apk **na wersję 1.0.0-rc.3 lub rc.2** (ten sam podpis, bez odinstalowania) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje „ALTER 1.0.0-rc.4 · schemat danych 3” i „Kompilacja: 1.0.0-rc.4 · commit 4a3acb3”.
 2. Blokada po 15 min w tle, odblokowanie PIN-em.
 3. Agent → Uprawnienia → zmiana złym PIN-em = odrzucona; dobrym = zapisana.
 

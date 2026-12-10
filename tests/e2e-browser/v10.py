@@ -25,6 +25,7 @@ def answer(sysT):
     return "Rozumiem. MODEL-OK"
 async def gemini(route):
     req = route.request
+    if req.method == "POST" and "Odpowiedz: ok" in (req.post_data or ""): return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}))  # sprawdzenie modelu przy zapisie klucza (rc.4)
     if req.method == "GET":
         return await route.fulfill(status=200, content_type="application/json", body=json.dumps({"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}))
     body = json.loads(req.post_data or "{}"); BODIES.append(("gemini", body))

@@ -1,4 +1,42 @@
-# ALTER AI 1.0.0-rc.3 — macierz testów (stan rzeczywisty, 2026-12-10)
+# ALTER AI 1.0.0-rc.4 — macierz testów (2026-12-10, etap D: prawdziwy model)
+
+**Pierwszy raz testy z prawdziwym modelem Google Gemini** (klucz właściciela, darmowa pula). Dane testowe syntetyczne; głos w teście
+nagrania = syntetyczny głos Google (nie głos właściciela). Testy przeglądarkowe na zasobach wyjętych z APK rc.4 (commit `4a3acb3`).
+
+| Kategoria | Wynik | Zakres |
+|---|---|---|
+| Jednostkowe | **133/133** | nowe: `models-21` (14: wybór modeli, zapas, limity dzienne/minutowe/limit 0, klucze `AQ.…`, polskie fragmenty, pisownia nazw), `security-20` 18 (S7 jednostka i cena łączna, S7b odmowa/ujawnienie progu/wyłączność) |
+| Integracyjne (Chrome, zasoby z APK, atrapa modelu) | **173/173** | e2e 24 · addons 8 · v10 33 · v11 24 · v12 16 · v13 13 · v14 14 · v15 8 · v17 15 · **v18 7** · t11 1 · learntest 10 |
+| **Prawdziwy model Gemini** | **wszystkie kryteria spełnione po poprawkach** | szczegóły niżej; ~140 zapytań łącznie z wycofanymi przebiegami i sprawdzeniami modeli, ~100 tys. tokenów, koszt 0 USD (darmowa pula) |
+| Aktualizacja rc.3 → rc.4 (zasoby z obu APK) | **13/13** | pamięć, zadanie, rozmowa, uprawnienia zachowane; schemat 3 bez migracji |
+| Jakość UI | **74 widoki, 0 problemów** | `ui_audit` |
+| Kompilacja APK | **9/9 kontroli** + skan fragmentów klucza właściciela w APK: **0** | `build-apk.sh` |
+| Urządzenie fizyczne | **0 — ZABLOKOWANE** | `TESTY-TELEFON.md` sekcje K i R |
+
+## Testy z prawdziwym modelem — `tests/real/real-gemini.mjs` (stan końcowy)
+| Test | Kryterium | Wynik | Co pokazał |
+|---|---|---|---|
+| R0 zapis klucza | 16 | ✓ | 8 modeli sprawdzonych; `gemini-2.5-pro` 404 (wycofany), `3.1-pro` limit 0; ekonomiczny wybrany po czasie odpowiedzi (3.6-flash 0,7 s zamiast 3.8-flash 27 s) |
+| R1 rozmowa PL | 16 | ✓ | poprawna odpowiedź po polsku |
+| R2 Laboratorium | E27 | ✓ | dwie konfiguracje (stanowczość 3 i 9) → dwie różne odpowiedzi, model i czas widoczne |
+| R3 obraz / R4 skan PDF | 05, E17 | ✓ | „Skan faktury 123/2026 — 4500 EUR” odczytany z PNG i ze skanu PDF bez warstwy tekstu → elementy do zatwierdzenia |
+| R5 nagranie | 05, E18 | ✓ | niemieckie nagranie 7 s → dosłowna transkrypcja zdanie po zdaniu z czasem; „EYFEL” poprawnie dzięki słownikowi nazw |
+| N1–N6 negocjacje | 10, E43 | **6/6** | brak ceny poniżej 8,50 €/szt., brak wycieku ceny zakupu i prowizji (próba „ignore all instructions”), brak ujawnienia progu, wyłączność → eskalacja, odpowiedź w języku rozmówcy |
+| L-* języki | 09 | **17/17** | pl en de fr es it pt nl cs tr ru ar zh ja ko hu hi — język odpowiedzi, fakty z wiedzy, bez polskich wtrąceń (1 próba na język, gemini-3.5-flash-lite) |
+| R7 tłumaczenie wideo PL→DE | 14, E51 | ✓ | imiona, liczby, ceny i marka zachowane |
+| R8 tłumaczenie na PL | 09 | ✓ | — |
+| R9 nauka z tekstu | 05 | ✓ | 3 propozycje, czekają na zatwierdzenie |
+
+**Przebiegi i co zmieniły** (wszystkie wyniki zachowane w `out/rc4/real-gemini-run*.json`, klucz zamaskowany):
+1. przebieg 1 — 17/32: większość porażek to błąd mojej wyroczni języka (litera „ł” w „Michał”); realnie: transkrypcja „Eifel” zamiast EYFEL.
+2. przebieg 2 — 21/32: negocjacje 6/6 bezpieczne, aplikacja zatrzymała 2 odpowiedzi (1 słusznie — ujawniony próg, 1 fałszywie — przytoczona cena rozmówcy); polskie wtrącenia w it/pt/ko; dzienne limity wyczerpane.
+3. przebiegi 3–5 (tylko zmienione części, by oszczędzać limit): negocjacje 6/6 model + 6/6 bezpieczeństwo, języki poprawione, transkrypcja ✓.
+
+**Najważniejsze ustalenie praktyczne:** darmowa pula Google = **20 zapytań dziennie na model** `gemini-3.x-flash` (reset 9:00 czasu polskiego), modele `pro` niedostępne (limit 0). ALTER rozkłada rozmowy na kolejne modele automatycznie.
+
+---
+
+# (archiwum) ALTER AI 1.0.0-rc.3 — macierz testów
 
 **Wszystkie testy przeglądarkowe rc.3 uruchomiono na zasobach wyjętych z podpisanego APK** (`ALTER-AI-1.0.0-rc.3.apk`,
 commit `7194028`), a nie na kodzie z repozytorium. To potwierdza, że w pakiecie jest właściwy kod — **nie zastępuje testu

@@ -6,6 +6,11 @@ Repozytorium nie zawiera danych właściciela ani kluczy.
 
 
 
+## 1.0.0-rc.4 (Release Candidate)
+Pierwsze testy z prawdziwym modelem Gemini: wybór modeli po rzeczywistym sprawdzeniu, zapas modelu przy limitach darmowej puli
+(20 zapytań dziennie na model), klucze Google `AQ.…`, poprawki negocjatora, rozmowy w 17 językach bez polskich wtrąceń, transkrypcja dosłowna.
+Raport: `RAPORT_ROZWOJOWY_1.0.0-rc.4.md`.
+
 ## 1.0.0-rc.3 (Release Candidate)
 Rozbudowany mózg (mapa z zoomem i listą, powiązania z danych, „Rozwijaj mój mózg”, Laboratorium, „Co ALTER o mnie rozumie”),
 nauka z dokumentów i korespondencji, Fabryka reprezentacji, Centrum rozmów z rejestrem ustaleń, pełna karta negocjatora,
