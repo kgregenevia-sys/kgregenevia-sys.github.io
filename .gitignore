@@ -10,3 +10,5 @@ private/
 *.m4a
 *.opus
 *.ogg
+public/pdfjs/
+tests/fixtures/out/

@@ -42,12 +42,12 @@ test('T05: kopia bezpieczeństwa → wyczyszczenie → odtworzenie (dane wracaj�
   assert.equal(store.all('memories').length, before);
 });
 
-test('T06/T44: migracja 0.4.0 → schemat 2 nie rozszerza uprawnień; rollback przywraca stan sprzed migracji', async () => {
+test('T06/T44: migracja 0.4.0 → bieżący schemat (2, potem 3) nie rozszerza uprawnień; rollback przywraca stan sprzed migracji', async () => {
   await store.setSetting('schema', 1);
   await store.setSetting('agentPerms', { email: true, whatsapp: false, sms: true, call: true, calendar: true, maps: true, url: true, task: true, share: true });
   await store.put('memories', { content: 'wpis z wersji 0.4.0 bez źródła', category: 'ustalenia', kind: 'fakt', status: 'aktywny' });
   const r = await core.migrate();
-  assert.deepEqual([r.from, r.to], [1, 2]);
+  assert.deepEqual([r.from, r.to], [1, core.SCHEMA]); assert.equal(r.ran.length, 2);
   const perms = agent.permissions();
   assert.equal(perms.whatsapp, false); // zachowane
   assert.equal(perms.note, false); // nowe = wyłączone
@@ -57,8 +57,8 @@ test('T06/T44: migracja 0.4.0 → schemat 2 nie rozszerza uprawnień; rollback p
   assert.equal(await core.rollbackMigration('2468'), 1);
   assert.equal(store.get('settings', 'schema')?.value, 1);
   assert.ok(store.all('memories').some((m) => m.content === 'wpis z wersji 0.4.0 bez źródła' && !m.source));
-  await core.migrate(); // z powrotem na 2
-  assert.equal(core.schemaVersion(), 2);
+  await core.migrate(); // z powrotem na bieżący
+  assert.equal(core.schemaVersion(), core.SCHEMA);
 });
 
 test('rdzeń: rejestr modułów, zgodność API, flagi, zdarzenia', async () => {

@@ -6,7 +6,7 @@
 import * as store from './store.js';
 
 export const CORE_API = '1.0';
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 export const APP_VERSION = '1.0.0-rc.2';
 
 // ---------- rejestr modułów ----------
@@ -52,6 +52,20 @@ const MIGRATIONS = [
       for (const m of store.all('memories')) {
         if (!m.source || m.project_id === undefined) await store.put('memories', { ...m, source: m.source || 'import 0.4.0', project_id: m.project_id ?? null });
       }
+    },
+  },
+  {
+    to: 3, name: '1.0.0-rc.2 → rc.3: wersje konfiguracji reprezentacji, limity kosztów, rejestr ustaleń',
+    async run() {
+      // Aktualizacja NIE rozszerza uprawnień: instancje zachowują dotychczasowy zakres; zapisujemy ich konfigurację jako wersję 1.
+      for (const i of store.all('instances')) {
+        if (!store.all('repversions').some((v) => v.instance_id === i.id)) await store.put('repversions', { instance_id: i.id, v: 1, config: { name: i.name, lang: i.lang, task: i.task, control: i.control || null, areas: i.areas ?? null }, note: 'stan sprzed aktualizacji rc.3' });
+      }
+      // dotychczasowe ustalenia terminów (settings.commitments) → centralny rejestr ustaleń
+      for (const c of store.get('settings', 'commitments')?.value || []) await store.put('agreements', { kind: 'termin', key: `termin:${c.slot}`, value: c.slot, instance_id: c.instance_id, status: 'zaproponowane', source: 'migracja rc.3' });
+      // limity kosztów: zachowujemy dotychczasowe wartości
+      const b = store.get('settings', 'budget')?.value || {};
+      await store.setSetting('budget', { dailyUsd: 2, monthlyUsd: 20, totalUsd: 0, perInstanceUsd: 0, perConversationUsd: 0, warnAt: 0.8, ...b });
     },
   },
 ];

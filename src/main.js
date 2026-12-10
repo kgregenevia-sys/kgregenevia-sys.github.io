@@ -36,6 +36,7 @@ import * as brainmap from './brainmap.js';
 import * as nego from './negotiator.js';
 import { dashboard } from './home.js';
 import * as brain2 from './ui/brain2.js';
+import * as learn2 from './ui/learn2.js';
 
 const APP_VERSION = core.APP_VERSION;
 const $app = document.getElementById('app');
@@ -145,6 +146,7 @@ const DRAWER = [
   ]],
   ['MÓJ MÓZG', [
     ['brainmap', '✦', 'Mój mózg', 'Mapa 15 obszarów: co wiem, skąd, czego się nauczyłem, co czeka na zatwierdzenie.'],
+    ['ingest', '📥', 'Naucz się z materiałów', 'PDF, Word, Excel, CSV, tekst, maile, rozmowy, zdjęcia i nagrania — źródło, strona, duplikaty, sprzeczności.'],
     ['teach', '🌱', 'Rozwijaj mój mózg', 'Naucz mnie wiedzy, umiejętności, strategii, wartości — krok po kroku, z podglądem zmian.'],
     ['lab', '⚗', 'Laboratorium mózgu', 'Porównaj odpowiedzi: przed i po nowej wiedzy, różne modele, style, strategie, stanowczość.'],
     ['understand', '👁', 'Co ALTER o mnie rozumie', 'Zatwierdzona wiedza o Tobie i osobno hipotezy do potwierdzenia.'],
@@ -212,7 +214,7 @@ function renderTab() {
 const SCREENS = {};
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
+function registerScreens() { Object.assign(SCREENS, { ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
 }
 
 // ---------- ROZMOWA ----------
@@ -960,7 +962,9 @@ function renderKnowledge(m) {
     h('button', { class: 'primary', style: 'width:100%;margin-top:8px', onclick: async (e) => {
       e.target.disabled = true; e.target.textContent = 'Analizuję…';
       try {
-        const items = await engine.extractKnowledge(ta.value);
+        const prov = engine.keyedProviders()[0];
+        const consent = prov ? confirm(`Wysłać wklejony tekst (${ta.value.length} znaków) do modelu ${prov} w celu wyodrębnienia wiedzy?\n\nAnuluj = analiza tylko na telefonie (prostsza).`) : false;
+        const items = await engine.extractKnowledge(ta.value, { consent });
         const boxes = items.map((it) => ({ it, cb: h('input', { type: 'checkbox', checked: true, style: 'width:auto' }) }));
         out.replaceChildren(h('h3', {}, `Do zapisania (${items.length})`),
           boxes.map(({ it, cb }) => h('label', { class: 'card list-item' }, cb, h('div', { class: 'grow' }, h('span', { class: 'badge' }, it.category), h('div', { class: 't' }, it.content)))),
@@ -1530,6 +1534,9 @@ function pendingCard(x) {
     h('div', { class: 'muted' }, `NOWY ELEMENT MÓZGU · ${brainmap.KTYPES[x.ktype] || x.kind} · ${brainmap.originOf(x) === 'AI' ? 'wniosek AI' : 'od Ciebie'}`),
     h('div', { style: 'font-weight:600;margin:4px 0' }, x.content),
     h('div', { class: 'muted' }, `Obszar: ${brainmap.area(brainmap.areaOf(x))?.label} · Źródło: ${x.source || '—'}`),
+    x.loc ? h('div', { class: 'muted' }, `Miejsce w źródle: ${x.loc}`) : null,
+    x.quote && x.quote !== x.content ? h('div', { class: 'muted' }, `Fragment: „${x.quote}”`) : null,
+    x.flags?.includes('nieaktualne') ? h('div', { class: 'muted', style: 'color:#e08a50' }, `Uwaga — możliwe nieaktualne dane: ${x.stale_reason}`) : null,
     h('div', { class: 'muted' }, `Wpływ: ${x.impact || brainmap.impactOf(x)}`),
     conflict ? h('div', { class: 'muted', style: 'color:#f0a070' }, `Sprzeczne z (${String(conflict.created_at).slice(0, 10)}): „${conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.`) : null,
     h('div', { class: 'row', style: 'margin-top:6px;flex-wrap:wrap' },
