@@ -157,3 +157,46 @@ nav.tabs button.on { color: var(--gold2); }
 .bnode .bn-p { position: absolute; top: 6px; right: 8px; font-size: 11px; color: #f0cf8a; } .bnode .bn-lock { position: absolute; bottom: 6px; right: 8px; font-size: 11px; }
 .drawer-search { width: 100%; margin: 6px 0 4px; }
 details.card > summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+/* ORDER 002 — Mózg 2.0 */
+.bm-wrap { position: relative; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); overflow: hidden; touch-action: none; }
+.bm-svg { display: block; width: 100%; height: auto; aspect-ratio: 1000 / 640; user-select: none; }
+.bm-hemi { fill: var(--panel2); stroke: var(--line); stroke-width: 2; }
+.bm-hemi-t { fill: var(--muted); font-size: 20px; letter-spacing: .5px; }
+.bm-link { stroke: var(--muted); stroke-opacity: .45; stroke-linecap: round; }
+.bm-node { cursor: pointer; }
+.bm-node circle:first-child { stroke: var(--text); stroke-opacity: .15; stroke-width: 2; transition: stroke-opacity .15s; }
+.bm-node:hover circle:first-child, .bm-node:focus circle:first-child { stroke-opacity: .7; }
+.bm-ic { font-size: 26px; }
+.bm-lbl { fill: var(--text); font-size: 19px; font-weight: 650; }
+.bm-n { fill: var(--muted); font-size: 15px; }
+.bm-badge { fill: #e08a2b; }
+.bm-badge-t { fill: #fff; font-size: 14px; font-weight: 700; }
+.bm-lock { font-size: 16px; }
+.bm-tools { display: flex; gap: 6px; justify-content: flex-end; padding: 0 8px 8px; }
+.bm-tools button { min-width: 38px; padding: 6px 10px; }
+.bm-panel { margin-top: 8px; border-color: var(--gold); }
+.bm-stats { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--muted); }
+.bm-cat { margin-bottom: 6px; }
+.bm-cat-t { margin: 10px 2px 4px; letter-spacing: .6px; text-transform: uppercase; font-size: 12px; }
+.bnode .bn-d { font-size: 12px; margin-top: 2px; }
+.teach-grid, .lab-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.lab-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.teach-pick { text-align: left; cursor: pointer; }
+.teach-prev { border-left: 3px solid var(--gold); }
+.lab-cfg select, .lab-cfg input { width: 100%; margin-bottom: 4px; }
+.lab-kind { display: inline-block; margin: 4px 0 6px; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; letter-spacing: .3px; }
+.lab-kind.rules { background: #8a8f9e33; color: var(--text); }
+.lab-kind.real { background: #2fa58a33; color: var(--text); }
+.lab-text { white-space: pre-wrap; padding: 8px; border-radius: 10px; background: var(--panel2); margin: 4px 0; }
+
+.bm-svg.portrait { aspect-ratio: 640 / 1040; }
+.bm-svg.portrait .bm-lbl { font-size: 25px; }
+.bm-svg.portrait .bm-n { font-size: 19px; }
+.bm-svg.portrait .bm-ic { font-size: 32px; }
+.bm-svg.portrait .bm-hemi-t { font-size: 22px; }
+/* jasny motyw systemowy (bez wyboru w ustawieniach) — te same jasne paski co w motywie jasnym */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme=dark]) header.top, :root:not([data-theme=dark]) nav.tabs { background: rgba(243,244,248,.85); }
+  :root:not([data-theme=dark]) .drawer { background: rgba(250,250,253,.97); }
+  :root:not([data-theme=dark]) body::before { opacity: .55; }
+}

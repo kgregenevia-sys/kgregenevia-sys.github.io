@@ -105,9 +105,9 @@ export function checkBudget() {
 }
 const keyFor = (provider) => { if (provider === 'local') { setBaseUrl('local', String(keys().local).replace(/\/$/, '')); return 'none'; } return keys()[provider]; };
 
-async function callWithFallback({ tier, system, messages, onDelta, signal, purpose, cid, maxTokens }) {
+async function callWithFallback({ tier, system, messages, onDelta, signal, purpose, cid, maxTokens, only = null, model: forcedModel = null, temperature }) {
   checkBudget();
-  const chain = providerChain(tier);
+  const chain = providerChain(tier).filter((p) => !only || only.includes(p));
   if (!chain.length) {
     const err = new Error('NO_KEYS');
     err.code = 'NO_KEYS';
@@ -115,12 +115,12 @@ async function callWithFallback({ tier, system, messages, onDelta, signal, purpo
   }
   let lastErr;
   for (const provider of chain) {
-    const model = modelFor(provider, tier === 'economy' ? 'economy' : 'advanced');
+    const model = (forcedModel && only?.length === 1) ? forcedModel : modelFor(provider, tier === 'economy' ? 'economy' : 'advanced');
     try {
-      const r = await streamChat({ provider, model, key: keyFor(provider), system, messages, onDelta, signal, maxTokens });
+      const r = await streamChat({ provider, model, key: keyFor(provider), system, messages, onDelta, signal, maxTokens, ...(temperature != null ? { temperature } : {}) });
       await logCost(provider, model, r.usage, purpose, cid);
       await store.logEvent('model.ok', { provider, model, tier, usage: r.usage }, cid);
-      return { ...r, provider };
+      return { ...r, provider, model };
     } catch (e) {
       if (e.name === 'AbortError') throw e;
       lastErr = e;
@@ -632,4 +632,31 @@ export async function simulateElement(id, sample, { signal } = {}) {
     callWithFallback({ tier: 'economy', system: withEl, messages: msgs, signal, purpose: 'simulate-after', cid: store.uid(), maxTokens: 400 }),
   ]);
   return { before: a.text, after: b.text };
+}
+
+// ---------- ORDER 002: Laboratorium mózgu ----------
+/**
+ * Ten sam scenariusz dla kilku konfiguracji. real=false → tylko symulacja regułowa (bez modelu).
+ * real=true → rzeczywiste wywołanie modelu (identyczny scenariusz, temperatura 0.3, ten sam limit długości).
+ */
+export async function labRun({ scenario, configs, real = false, signal } = {}) {
+  const lab = await import('./lab.js');
+  const text = String(scenario || '').trim(); if (!text) throw new Error('Wpisz scenariusz.');
+  const base = composeSystemPrompt({ brain: activeBrain(), mode: 'enhanced', memoryText: 'patrz: ZATWIERDZONA WIEDZA DO UŻYCIA', tasksText: '' });
+  const out = [];
+  for (const cfg of configs) {
+    const knowledge = lab.knowledgeFor(cfg, text); const rules = lab.rulesFor(cfg); const simulation = lab.ruleSimulation(cfg, text);
+    const res = { cfg, knowledge, rules, simulation, kind: real ? 'model' : 'reguły', text: null, provider: null, model: null, check: null, ms: 0, error: null };
+    if (real) {
+      const t0 = Date.now();
+      try {
+        const r = await callWithFallback({ tier: 'economy', system: lab.labSystem(cfg, base, knowledge, rules), messages: [{ role: 'user', content: text }], signal, purpose: 'brain-lab', cid: store.uid(), maxTokens: 500, temperature: 0.3, only: cfg.provider ? [cfg.provider] : null, model: cfg.model || null });
+        Object.assign(res, { text: r.text, provider: r.provider, model: r.model, check: lab.checkOutput(cfg, r.text, text) });
+      } catch (e) { res.error = e.code === 'NO_KEYS' ? (cfg.provider ? `Dostawca ${cfg.provider} niedostępny (brak klucza albo zablokowany w Centrum Stwórcy).` : 'Brak klucza modelu — możliwa tylko symulacja regułowa.') : String(e.message || e); }
+      res.ms = Date.now() - t0;
+    }
+    out.push(res);
+  }
+  await store.logEvent('brain.lab', { configs: configs.length, real, errors: out.filter((x) => x.error).length });
+  return out;
 }

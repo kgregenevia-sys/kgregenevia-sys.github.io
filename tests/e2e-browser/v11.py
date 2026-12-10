@@ -64,7 +64,7 @@ async def main():
         t = await main_t()
         check("zatwierdź / odrzuć z mapy", "Czeka na zatwierdzenie" not in t and "1 zatwierdzonych" in t or "zatwierdzonych elementów" in t)
         # --- ekran obszaru: 10 elementów ---
-        await page.locator(".bnode", has_text="Negocjacje").click(); await W(400)
+        await page.click("main >> text=Lista"); await W(300); await page.locator(".bnode", has_text="Negocjacje").click(); await W(400)
         t = await main_t()
         secs = [f"{i}." for i in range(1, 11)]
         await page.screenshot(path="/home/claude/e2e/m02_obszar.png", full_page=True)

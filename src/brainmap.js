@@ -104,7 +104,7 @@ async function logVersion(areaId, entry) {
  * Nowy element mózgu. Właściciel → od razu aktywny (wersjonowany). AI → „oczekuje” na zatwierdzenie.
  * Sprzeczność z aktywnym wpisem jest zapisywana przy propozycji i pokazywana przed zatwierdzeniem.
  */
-export async function addElement({ content, ktype = 'fakt', origin = 'właściciel', area: ar = null, scope = null, access = null, source = '', trait = null, project_id = null }) {
+export async function addElement({ content, ktype = 'fakt', origin = 'właściciel', area: ar = null, scope = null, access = null, source = '', trait = null, project_id = null, requireApproval = false, extra = {} }) {
   const text = String(content || '').trim();
   if (!text) throw new Error('Pusta treść.');
   if (!KTYPES[ktype]) throw new Error('Nieznany rodzaj wiedzy.');
@@ -113,10 +113,10 @@ export async function addElement({ content, ktype = 'fakt', origin = 'właścici
   const conflict = findConflict(text, store.all('memories').filter((m) => m.status === 'aktywny'));
   const el = {
     ...base, scope: scope || (['negocjacje', 'wiedza', 'komunikacja'].includes(base.area) ? 'biznesowa' : 'osobista'), access: access || area(base.area)?.access || 'prywatny',
-    kind: origin === 'AI' ? 'wniosek' : ktype === 'fakt' ? 'fakt' : 'deklaracja', category: 'ustalenia',
-    status: origin === 'AI' ? 'oczekuje' : 'aktywny', confidence: origin === 'AI' ? 0.6 : 1,
+    kind: origin === 'AI' ? 'wniosek' : origin === 'import' ? 'import' : ktype === 'fakt' ? 'fakt' : 'deklaracja', category: 'ustalenia',
+    status: origin !== 'właściciel' || requireApproval ? 'oczekuje' : 'aktywny', confidence: origin === 'AI' ? 0.6 : origin === 'import' ? 0.8 : 1,
     source: source || (origin === 'AI' ? 'wniosek AI' : `właściciel ${new Date().toLocaleString('pl-PL')}`),
-    conflict_with: conflict?.id || null, project_id,
+    conflict_with: conflict?.id || null, project_id, ...extra,
   };
   el.impact = impactOf(el);
   const saved = await store.put('memories', el);
@@ -194,4 +194,122 @@ export function exportMemory({ includeHealth = false, scope = null } = {}) {
 export function search(q, { scope = '', status = '', areaId = '' } = {}) {
   let items = store.all('memories').filter((m) => (!scope || scopeOf(m) === scope) && (!status || (m.status || 'aktywny') === status) && (!areaId || areaOf(m) === areaId));
   return q ? searchMemories(items, q, { limit: 80 }) : items.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 120);
+}
+
+// =====================================================================
+// ORDER 002 — Mózg 2.0: ikony, kategorie, statystyki, rzeczywiste powiązania, odbiorcy wiedzy, kreator nauki
+// =====================================================================
+export const CATEGORIES = { osoba: 'Kim jestem', relacje: 'Jak działam z ludźmi', wiedza: 'Co wiem', myslenie: 'Jak myślę i decyduję', ochrona: 'Ochrona i uprawnienia' };
+// [ikona, kategoria, x, y] — x/y to położenie na mapie funkcjonalnej (viewBox 1000×640)
+const META = {
+  tozsamosc: ['🪪', 'osoba', 255, 105], osobowosc: ['🎭', 'osoba', 120, 205], wartosci: ['⚖️', 'osoba', 370, 205], samodoskonalenie: ['📈', 'osoba', 175, 315],
+  komunikacja: ['💬', 'relacje', 330, 330], negocjacje: ['🤝', 'relacje', 235, 445], kreatywnosc: ['💡', 'myslenie', 400, 520],
+  wiedza: ['📚', 'wiedza', 655, 105], pamiec: ['🗂️', 'wiedza', 860, 175], doswiadczenie: ['🏁', 'wiedza', 615, 235],
+  rozumowanie: ['🧩', 'myslenie', 820, 300], decyzje: ['🎯', 'myslenie', 640, 365], planowanie: ['🗓️', 'myslenie', 860, 420],
+  bezpieczenstwo: ['🛡️', 'ochrona', 640, 505], uprawnienia: ['🔑', 'ochrona', 830, 545],
+};
+for (const a of AREAS) { const [icon, cat, x, y] = META[a.id]; Object.assign(a, { icon, cat, x, y }); }
+
+/** Statystyki obszaru z danych: zatwierdzone, oczekujące, data ostatniej zmiany, liczba wersji. */
+export function areaStats(id) {
+  const c = areaContent(id);
+  const times = [...c.active, ...c.pending].map((m) => m.updated_at || m.approved_at || m.created_at).concat(c.history.map((x) => x.undone || x.at)).filter(Boolean).sort();
+  return { approved: c.active.length, pending: c.pending.length, last: times.at(-1) || null, versions: c.history.length, history: c.history };
+}
+
+/**
+ * Rzeczywiste powiązania między obszarami — wyłącznie z danych:
+ * wspólne pojęcia w zatwierdzonych elementach, przeniesienia elementów, sprzeczności między wpisami.
+ */
+export function areaLinks({ minShared = 2 } = {}) {
+  const act = store.all('memories').filter((m) => (m.status === 'aktywny' || m.status === undefined) && scopeOf(m) !== 'zdrowotna');
+  const tok = new Map();
+  // porównanie po 5-literowym rdzeniu (odmiany: wolumen/wolumenie, rabat/rabatu); słowa krótsze niż 4 litery pomijane
+  const label = new Map();
+  for (const m of act) { const a = areaOf(m); if (!tok.has(a)) tok.set(a, new Set()); for (const t of tokenize(m.content)) { if (t.length < 4 || /^\d+$/.test(t)) continue; const k = t.slice(0, 5); if (!label.has(k)) label.set(k, t); tok.get(a).add(k); } }
+  const pairs = new Map();
+  const add = (a, b, w, why) => {
+    if (!a || !b || a === b) return;
+    const [x, y] = [a, b].sort(); const k = `${x}|${y}`;
+    const p = pairs.get(k) || { a: x, b: y, w: 0, reasons: [] };
+    p.w += w; if (!p.reasons.includes(why)) p.reasons.push(why); pairs.set(k, p);
+  };
+  const ids = [...tok.keys()];
+  for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+    const shared = [...tok.get(ids[i])].filter((t) => tok.get(ids[j]).has(t));
+    if (shared.length >= minShared) add(ids[i], ids[j], shared.length, `wspólne pojęcia: ${shared.slice(0, 4).map((k) => label.get(k)).join(', ')}`);
+  }
+  for (const a of AREAS) for (const v of versions(a.id)) if (v.action === 'przeniesiono' && v.from && !v.undone) add(v.from, a.id, 2, 'element przeniesiony między obszarami');
+  for (const m of store.all('memories')) if (m.conflict_with) { const o = store.get('memories', m.conflict_with); if (o) add(areaOf(m), areaOf(o), 1, 'sprzeczność między wpisami'); }
+  return [...pairs.values()].sort((x, y) => y.w - x.w);
+}
+
+/** Które reprezentacje korzystają z wiedzy obszaru (z rzeczywistej konfiguracji instancji i wizytówki). */
+export function consumersOf(areaId) {
+  const c = areaContent(areaId); const out = [];
+  if (c.active.some(usableForPrivate)) out.push({ kind: 'prywatny', name: 'Prywatny ALTER (rozmowa z Tobą)', count: c.active.filter(usableForPrivate).length });
+  const biz = c.active.filter(usableForBusiness);
+  for (const i of store.all('instances')) {
+    if (i.status === 'usunięta' || i.status === 'szkic') continue;
+    if (Array.isArray(i.areas) && !i.areas.includes(areaId)) continue;
+    if (biz.length) out.push({ kind: 'instancja', id: i.id, name: `${i.name} (${i.status || 'aktywna'})`, count: biz.length });
+  }
+  const pub = c.active.filter((m) => m.status === 'aktywny' && accessOf(m) === 'publiczny');
+  if (pub.length) out.push({ kind: 'wizytowka', name: 'Wizytówka publiczna — dopiero po dodaniu do pakietu', count: pub.length });
+  return out;
+}
+
+/** Wiedza biznesowa z ograniczeniem do obszarów (instancja dziedziczy tylko obszary, do których ma dostęp). */
+export function businessKnowledgeFor(areas = null, limit = 40) {
+  return store.all('memories').filter((m) => usableForBusiness(m) && (!Array.isArray(areas) || areas.includes(areaOf(m)))).slice(-limit).map((m) => `- [${KTYPES[m.ktype] || m.kind}; ${area(areaOf(m))?.label}] ${m.content}`).join('\n');
+}
+
+// ---------- „Rozwijaj mój mózg” — świadome uczenie ALTER ----------
+export const TEACH = {
+  wiedza: { label: 'Nowa wiedza', area: 'wiedza', ktype: 'fakt', access: 'biznesowe', q: ['Czego mam się nauczyć? Opisz fakt lub informację.', 'Skąd to wiesz (źródło, dokument, doświadczenie)?', 'Do czego mam tego używać?'] },
+  umiejetnosc: { label: 'Umiejętność', area: 'wiedza', ktype: 'umiejetnosc', access: 'prywatny', q: ['Jaką umiejętność mam opanować?', 'Opisz krok po kroku, jak to robisz.', 'Po czym poznam, że zrobiłem to dobrze?'] },
+  argumentacja: { label: 'Sposób argumentowania', area: 'negocjacje', ktype: 'zasada', access: 'biznesowe', q: ['Jakich argumentów używasz najczęściej?', 'Jak odpowiadasz na zarzut „za drogo”?', 'Czego nigdy nie mówisz w argumentacji?'] },
+  strategia: { label: 'Strategia negocjacyjna', area: 'negocjacje', ktype: 'zasada', access: 'biznesowe', q: ['Jaki jest Twój cel w negocjacjach tego typu?', 'Od czego zaczynasz i kiedy ustępujesz?', 'Kiedy kończysz rozmowę albo odchodzisz od stołu?'] },
+  zasady: { label: 'Zasady postępowania', area: 'wartosci', ktype: 'zasada', access: 'prywatny', q: ['Jaką zasadę mam stosować?', 'W jakich sytuacjach?', 'Czy są wyjątki?'] },
+  jezyk: { label: 'Język', area: 'komunikacja', ktype: 'umiejetnosc', access: 'biznesowe', q: ['Jakiego języka lub słownictwa mam używać?', 'Jakie zwroty lub terminy są ważne?', 'Z kim używasz tego języka?'] },
+  styl: { label: 'Styl komunikacji', area: 'komunikacja', ktype: 'preferencja', access: 'biznesowe', q: ['Jak piszesz i mówisz (długość, ton)?', 'Jak zwracasz się do rozmówców?', 'Czego unikasz w komunikacji?'] },
+  specjalistyczna: { label: 'Wiedza specjalistyczna', area: 'wiedza', ktype: 'fakt', access: 'biznesowe', q: ['Jakiej dziedziny dotyczy?', 'Najważniejsze fakty, parametry i pojęcia.', 'Jakie błędy popełniają w niej laicy?'] },
+  wartosci: { label: 'Twoje wartości', area: 'wartosci', ktype: 'zasada', access: 'prywatny', q: ['Co jest dla Ciebie najważniejsze?', 'Czego nigdy nie zrobisz?', 'Jak to wpływa na Twoje decyzje biznesowe?'] },
+  analiza: { label: 'Sposób analizowania problemów', area: 'rozumowanie', ktype: 'umiejetnosc', access: 'prywatny', q: ['Od czego zaczynasz analizę problemu?', 'Jakie dane sprawdzasz?', 'Jak oceniasz ryzyko?'] },
+  decyzje: { label: 'Sposób podejmowania decyzji', area: 'decyzje', ktype: 'zasada', access: 'prywatny', q: ['Jakie masz kryteria decyzji?', 'Co musisz wiedzieć przed decyzją?', 'Kiedy decydujesz szybko, a kiedy czekasz?'] },
+};
+const AREA_TEACH = { wiedza: 'wiedza', negocjacje: 'strategia', wartosci: 'wartosci', komunikacja: 'styl', rozumowanie: 'analiza', decyzje: 'decyzje', tozsamosc: 'zasady', osobowosc: 'zasady', kreatywnosc: 'umiejetnosc', samodoskonalenie: 'umiejetnosc', doswiadczenie: 'wiedza', pamiec: 'wiedza', planowanie: 'decyzje' };
+export const teachTypeForArea = (id) => AREA_TEACH[id] || 'wiedza';
+
+/** Kto dostanie dostęp do elementu o danym poziomie dostępu (podgląd przed zapisem). */
+export function accessPreview(access, areaId) {
+  const out = ['Prywatny ALTER (rozmowa z Tobą)'];
+  if (access === 'biznesowe' || access === 'publiczny') for (const i of store.all('instances')) if (!['usunięta', 'szkic'].includes(i.status) && (!Array.isArray(i.areas) || i.areas.includes(areaId))) out.push(`Instancja: ${i.name}`);
+  if (access === 'publiczny') out.push('Wizytówka publiczna — dopiero po dodaniu do pakietu w „Moja wizytówka”');
+  return out;
+}
+
+/** Podsumowanie przed zapisem: czego się nauczy, gdzie trafi, na jakiej podstawie, co się zmieni, kto dostanie dostęp, sprzeczności. */
+export function teachPreview(type, answers, { access = null } = {}) {
+  const t = TEACH[type]; if (!t) throw new Error('Nieznany rodzaj nauki.');
+  const acc = access || t.access; const a = area(t.area);
+  const pool = store.all('memories').filter((m) => m.status === 'aktywny');
+  return answers.map((ans, i) => ({ q: t.q[i], content: String(ans || '').trim() })).filter((x) => x.content).map((x) => {
+    const el = { content: x.content, ktype: t.ktype, area: t.area, access: acc };
+    const conflict = findConflict(x.content, pool);
+    return {
+      ...x, area: t.area, areaLabel: a.label, ktype: t.ktype, access: acc,
+      basis: `Twoja odpowiedź w kreatorze „${t.label}” na pytanie: „${x.q}” (${new Date().toLocaleDateString('pl-PL')})`,
+      change: impactOf(el), where: a.use, consumers: accessPreview(acc, t.area),
+      conflict: conflict ? { id: conflict.id, content: conflict.content } : null,
+    };
+  });
+}
+
+/** Zapis propozycji z kreatora — każda czeka na zatwierdzenie Stwórcy (zmiana zasad, tożsamości, pamięci trwałej). */
+export async function teachCommit(type, answers, opts = {}) {
+  const t = TEACH[type]; const prev = teachPreview(type, answers, opts); const out = [];
+  for (const p of prev) out.push(await addElement({ content: p.content, ktype: p.ktype, area: p.area, access: p.access, origin: 'właściciel', requireApproval: true, source: `kreator „${t.label}”: ${p.q}`, extra: { teach: type } }));
+  await store.logEvent('brain.teach', { type, proposed: out.length });
+  return out;
 }

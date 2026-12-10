@@ -35,38 +35,14 @@ import { detectInjection } from './guard.js';
 import * as brainmap from './brainmap.js';
 import * as nego from './negotiator.js';
 import { dashboard } from './home.js';
+import * as brain2 from './ui/brain2.js';
 
 const APP_VERSION = core.APP_VERSION;
 const $app = document.getElementById('app');
 const ui = { tab: 'talk', avatar: null, handsFree: false, busy: false, abort: null, photo: null, face: null, bgAt: 0, muted: false };
 
 // ---------- pomocnicze ----------
-// append/replaceChildren przyjmują też tablice i pomijają null/false (cała klasa błędów „[object HTMLDivElement]” / „null”).
-{
-  const norm = (k) => k.flat(Infinity).filter((x) => x != null && x !== false);
-  const ap = Element.prototype.append, rc = Element.prototype.replaceChildren;
-  Element.prototype.append = function (...k) { return ap.apply(this, norm(k)); };
-  Element.prototype.replaceChildren = function (...k) { return rc.apply(this, norm(k)); };
-}
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === false || v == null) continue;
-    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
-    else if (k === 'class') el.className = v;
-    else if (k === 'value') el.value = v;
-    else if (k === 'checked') el.checked = !!v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-  return el;
-}
-function toast(text, ms = 3200) {
-  const t = h('div', { class: 'toast' }, text);
-  document.body.append(t);
-  setTimeout(() => t.remove(), ms);
-}
-const fmtDate = (s) => (s ? new Date(s).toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+import { h, toast, fmtDate, sec, hubItem } from './ui/kit.js';
 const prefs = () => engine.prefs();
 async function setPrefs(patch) { await store.setSetting('prefs', { ...prefs(), ...patch }); }
 
@@ -131,10 +107,12 @@ async function restoreFromBackup() {
 }
 
 async function afterUnlock() {
+  // Nowa instalacja (brak jakichkolwiek danych): od razu bieżący schemat — nie ma czego migrować ani o czym informować.
+  if (store.get('settings', 'schema')?.value == null && !store.all('messages').length && !store.all('memories').length && !store.all('brains').length) await store.setSetting('schema', core.SCHEMA);
   await engine.ensureDefaults();
   registerAll();
   const mig = await core.migrate().catch((e) => ({ error: e.message }));
-  if (mig?.ran?.length) toast(`Zaktualizowano dane do wersji ${APP_VERSION} (kopia sprzed aktualizacji zapisana).`);
+  if (mig?.ran?.length && mig.from >= 1) toast(`Zaktualizowano dane do wersji ${APP_VERSION} (kopia sprzed aktualizacji zapisana).`);
   applyTheme();
   voice.configure({ rate: prefs().voiceRate || 1.0, lang: LANGS[apihub.hub().sttLang || 'pl']?.bcp || 'pl-PL' });
   await notify.init(onNotification);
@@ -167,6 +145,9 @@ const DRAWER = [
   ]],
   ['MÓJ MÓZG', [
     ['brainmap', '✦', 'Mój mózg', 'Mapa 15 obszarów: co wiem, skąd, czego się nauczyłem, co czeka na zatwierdzenie.'],
+    ['teach', '🌱', 'Rozwijaj mój mózg', 'Naucz mnie wiedzy, umiejętności, strategii, wartości — krok po kroku, z podglądem zmian.'],
+    ['lab', '⚗', 'Laboratorium mózgu', 'Porównaj odpowiedzi: przed i po nowej wiedzy, różne modele, style, strategie, stanowczość.'],
+    ['understand', '👁', 'Co ALTER o mnie rozumie', 'Zatwierdzona wiedza o Tobie i osobno hipotezy do potwierdzenia.'],
     ['identity', '◎', 'Moja tożsamość', 'Charakter, wartości, granice — tylko to, co potwierdzisz. Wnioski AI czekają na Ciebie.'],
     ['memory', '❖', 'Moja pamięć', 'Osiem obszarów pamięci: z datą, źródłem, pewnością, edycją, usuwaniem i eksportem.'],
     ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, podsumowanie nauki z rozmowy, Akademia języków.'],
@@ -229,8 +210,9 @@ function renderTab() {
   (SCREENS[ui.tab] || renderTalk)(m);
 }
 const SCREENS = {};
+const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
+function registerScreens() { Object.assign(SCREENS, { teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
 }
 
 // ---------- ROZMOWA ----------
@@ -1223,8 +1205,6 @@ function applyTheme() {
 }
 document.addEventListener('visibilitychange', () => document.documentElement.classList.toggle('bg-paused', document.hidden));
 
-const sec = (title, ...kids) => h('div', { class: 'card' }, h('b', {}, title), h('div', { style: 'height:6px' }), ...kids);
-const hubItem = (ic, t, d, fn) => h('div', { class: 'card hubitem', onclick: fn }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'muted' }, d)));
 const today = () => new Date().toLocaleDateString('sv-SE');
 async function pinGate(title) { const pin = await askPin(title); if (pin == null) return false; if (!(await store.verifyPin(pin))) { toast('Nieprawidłowy PIN.'); return false; } return pin; }
 
@@ -1534,7 +1514,7 @@ function renderBrainMap(m) {
   const learnOut = h('div');
   m.append(h('h2', {}, 'Mój mózg'),
     h('div', { class: 'muted' }, `${tot} zatwierdzonych elementów w 15 obszarach · ${pend.length} czeka na Twoją decyzję. Liczby pochodzą z danych — to wiedza i instrukcje ALTER, a nie trening modelu AI.`),
-    h('div', { class: 'brainmap' }, h('div', { class: 'hemi' }, h('div', { class: 'muted hemi-t' }, 'Ty: osoba, styl, relacje'), cov.filter((a) => a.side === 'P').map(node)), h('div', { class: 'hemi' }, h('div', { class: 'muted hemi-t' }, 'Ty: wiedza, decyzje, zasady'), cov.filter((a) => a.side === 'L').map(node))),
+    brain2.brainViews(app),
     pend.length ? sec(`⏳ Czeka na zatwierdzenie (${pend.length})`, pend.slice(0, 6).map((x) => pendingCard(x))) : null,
     sec('➕ Dodaj element do mózgu', h('div', { class: 'muted', style: 'margin-bottom:4px' }, 'Jako Twoja deklaracja trafia od razu do mózgu (z wersją do cofnięcia). Wybierz, czym jest: fakt, preferencja, zasada, wspomnienie, umiejętność, instrukcja działania czy dokument źródłowy.'), addIn, h('div', { class: 'row', style: 'margin-top:6px' }, kt, ar),
       h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { const el = await brainmap.addElement({ content: addIn.value, ktype: kt.value, area: ar.value || null }); toast(`Dodane do obszaru „${brainmap.area(el.area).label}”.${el.conflict_with ? ' Uwaga: sprzeczne z wcześniejszym wpisem — sprawdź w obszarze.' : ''}`); renderTab(); } catch (e) { toast(e.message); } } }, 'Dodaj')),
@@ -1570,7 +1550,8 @@ function renderArea(m) {
   if (a.id === 'komunikacja' && learning.styleForPrompt()) special.push(sec('Zatwierdzony styl (Lustro osobowości)', h('div', { style: 'white-space:pre-wrap' }, learning.styleForPrompt())));
   if (a.id === 'tozsamosc') special.push(h('button', { class: 'primary', style: 'width:100%;margin-bottom:8px', onclick: () => go('identity') }, 'Otwórz pełny profil tożsamości →'));
   const v = c.history;
-  m.append(h('button', { class: 'shrink', onclick: () => go('brainmap') }, '← Mapa mózgu'), h('h2', {}, a.label),
+  const ex = brain2.areaExtras(app, a.id);
+  m.append(h('button', { class: 'shrink', onclick: () => go('brainmap') }, '← Mapa mózgu'), h('h2', {}, `${a.icon} ${a.label}`), ex.header,
     sec('1. Za co odpowiada', h('div', {}, a.role)),
     ...special,
     sec(`2. Jaką wiedzę zawiera (${c.active.length})`, c.active.length ? c.active.slice(0, 30).map((x) => h('div', { class: 'list-item' }, h('div', {}, x.content), h('div', { class: 'muted' }, `${brainmap.KTYPES[x.ktype] || x.kind} · ${brainmap.originOf(x) === 'AI' ? 'wniosek AI (zatwierdzony)' : 'od Ciebie'} · dostęp: ${brainmap.ACCESS[brainmap.accessOf(x)]}`))) : h('div', { class: 'muted' }, a.locked ? 'Poza rdzeniem — brak dodatkowych wpisów.' : 'Pusto. Dodaj wiedzę na mapie mózgu albo przejdź naukę w „Uczmy się razem”.')),
@@ -1582,6 +1563,7 @@ function renderArea(m) {
     sec(`8. Historia zmian (${v.length})`, v.length ? v.slice(-12).reverse().map((x) => h('div', { class: 'muted' }, `v${x.v} · ${String(x.at).slice(0, 16).replace('T', ' ')} · ${x.action}${x.undone ? ' (cofnięte)' : ''}${x.after ? ` — ${String(x.after).slice(0, 80)}` : ''}`)) : h('div', { class: 'muted' }, 'Brak zmian.')),
     sec('9. Cofnij zmianę', h('button', { disabled: !v.some((x) => !x.undone) || undefined, onclick: async () => { try { const r = await brainmap.undo(a.id); toast(`Cofnięto: ${r.action}.`); renderTab(); } catch (e) { toast(e.message); } } }, 'Cofnij ostatnią zmianę w tym obszarze')),
     sec('10. Prywatność i dostęp', h('div', { class: 'muted', style: 'margin-bottom:6px' }, `Domyślnie: ${brainmap.ACCESS[a.access]}.`), c.active.slice(0, 15).map((x) => { const sel = h('select', {}, Object.entries(brainmap.ACCESS).map(([k, l]) => h('option', { value: k, ...(brainmap.accessOf(x) === k ? { selected: true } : {}) }, l))); sel.onchange = async () => { await brainmap.editElement(x.id, { access: sel.value }); toast('Dostęp zmieniony.'); }; return h('div', { class: 'list-item' }, h('div', { class: 'muted' }, x.content.slice(0, 90)), sel); })));
+  m.append(ex.links, ex.consumers);
 }
 
 // ---------- Moja tożsamość (moduł 03) ----------
