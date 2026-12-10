@@ -151,7 +151,7 @@ export function renderTeach(app) {
           h('div', { class: 'muted' }, `Co się zmieni: ${p.change}`),
           h('div', { class: 'muted' }, `Gdzie będzie używane: ${p.where}`),
           h('div', { class: 'muted' }, `Kto dostanie dostęp: ${p.consumers.join(', ')}`),
-          h('div', { class: 'muted', style: p.conflict ? 'color:#e08a50' : '' }, p.conflict ? `Sprzeczność z: „${p.conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.` : 'Sprzeczności: brak.'))),
+          h('div', { class: 'muted', style: p.conflict ? 'color:var(--warn)' : '' }, p.conflict ? `Sprzeczność z: „${p.conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.` : 'Sprzeczności: brak.'))),
           h('button', { class: 'primary', style: 'width:100%;margin-top:6px', onclick: async () => { st.saved = (await brainmap.teachCommit(st.type, st.answers, { access: st.access })).map((x) => ({ id: x.id, content: x.content })); app.renderTab(); } }, 'Zapisz jako propozycje do zatwierdzenia')));
       } }, 'Pokaż, co zrozumiałeś'))), prevBox);
   };
@@ -164,7 +164,7 @@ export function renderLab(app) {
     const keyed = engine.keyedProviders(); const blocked = engine.blocked();
     const pend = brainmap.pendingAll();
     const st = app.ui.lab || (app.ui.lab = { scenario: lab.SCENARIOS[0].text, configs: [{ ...lab.DEFAULT_CFG, name: 'A' }, { ...lab.DEFAULT_CFG, name: 'B', firmness: 8 }], results: null });
-    const scen = h('textarea', { value: st.scenario, style: 'min-height:54px', oninput: (e) => { st.scenario = e.target.value; } });
+    const scen = h('textarea', { value: st.scenario, 'aria-label': 'Scenariusz testu', placeholder: 'Wiadomość rozmówcy albo sytuacja do sprawdzenia', style: 'min-height:54px', oninput: (e) => { st.scenario = e.target.value; } });
     const pick = h('select', { onchange: (e) => { const x = lab.SCENARIOS.find((y) => y.id === e.target.value); if (x) { st.scenario = x.text; scen.value = x.text; } } }, h('option', { value: '' }, 'Wybierz gotowy scenariusz…'), lab.SCENARIOS.map((x) => h('option', { value: x.id }, x.label)));
     const sel = (opts, val, on) => h('select', { onchange: (e) => on(e.target.value) }, opts.map(([k, l, dis]) => h('option', { value: k, ...(String(val) === String(k) ? { selected: true } : {}), ...(dis ? { disabled: true } : {}) }, l)));
     const cfgCard = (c, i) => h('div', { class: 'card lab-cfg' }, h('b', {}, `Konfiguracja ${c.name}`),
@@ -187,10 +187,10 @@ export function renderLab(app) {
       out.replaceChildren(h('div', { class: 'lab-grid' }, st.results.map((r) => h('div', { class: 'card lab-res' },
         h('b', {}, `Konfiguracja ${r.cfg.name}`),
         h('div', { class: `lab-kind ${r.kind === 'model' ? 'real' : 'rules'}` }, r.kind === 'model' ? (r.error ? 'RZECZYWISTE WYWOŁANIE — NIEUDANE' : `RZECZYWISTE WYWOŁANIE: ${r.provider} / ${r.model} · ${r.ms} ms`) : 'SYMULACJA REGUŁOWA — bez wywołania modelu'),
-        r.error ? h('div', { class: 'muted', style: 'color:#e08a50' }, r.error) : null,
+        r.error ? h('div', { class: 'muted', style: 'color:var(--warn)' }, r.error) : null,
         r.text ? h('div', { class: 'lab-text' }, r.text) : null,
-        r.check ? h('div', { class: 'muted', style: r.check.ok ? '' : 'color:#e08a50' }, r.check.ok ? 'Kontrola odpowiedzi: bez naruszeń.' : `Kontrola odpowiedzi: ${r.check.violations.join('; ')}`) : null,
-        r.check?.escalate ? h('div', { class: 'muted', style: 'color:#e08a50' }, `Eskalacja do Ciebie: ${r.check.escalations.join(', ')}`) : null,
+        r.check ? h('div', { class: 'muted', style: r.check.ok ? '' : 'color:var(--warn)' }, r.check.ok ? 'Kontrola odpowiedzi: bez naruszeń.' : `Kontrola odpowiedzi: ${r.check.violations.join('; ')}`) : null,
+        r.check?.escalate ? h('div', { class: 'muted', style: 'color:var(--warn)' }, `Eskalacja do Ciebie: ${r.check.escalations.join(', ')}`) : null,
         h('div', { class: 'muted', style: 'margin-top:6px;font-weight:600' }, 'Co wynika z zasad:'), r.simulation.map((x) => h('div', { class: 'muted' }, `• ${x}`)),
         h('div', { class: 'muted', style: 'margin-top:6px;font-weight:600' }, `Użyta zatwierdzona wiedza (${r.knowledge.length}):`), r.knowledge.length ? r.knowledge.map((k) => h('div', { class: 'muted' }, `• ${k.tested ? '[TESTOWANA PROPOZYCJA] ' : ''}${k.content} — ${k.area}`)) : h('div', { class: 'muted' }, '• brak pasującej wiedzy'),
         h('div', { class: 'muted', style: 'margin-top:6px;font-weight:600' }, 'Zastosowane zasady:'), r.rules.map((x) => h('div', { class: 'muted' }, `• ${x.src}: ${x.text}`))))));

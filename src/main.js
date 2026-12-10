@@ -41,6 +41,7 @@ import * as agents2 from './ui/agents2.js';
 import * as costsUi from './ui/costs.js';
 import * as video2 from './ui/video2.js';
 import * as voice2 from './ui/voice2.js';
+import * as work2 from './ui/work2.js';
 import * as ops from './ops.js';
 
 const APP_VERSION = core.APP_VERSION;
@@ -138,7 +139,7 @@ const TABS = [
   ['talk', '◉', 'Start'], ['brainmap', '✦', 'Mój mózg'], ['reps', '⧉', 'Reprezentacje'], ['work', '▣', 'Praca'], ['creator', '⛨', 'Stwórca'],
 ];
 function renderShell() {
-  const header = h('header', { class: 'top' }, h('button', { class: 'burger', onclick: openDrawer, 'aria-label': 'Panel boczny' }, '☰'), h('div', { class: 'title' }, 'ALTER'), h('div', { class: 'state' }, MODES[prefs().mode || 'enhanced']?.label || ''));
+  const header = h('header', { class: 'top' }, h('button', { class: 'burger', onclick: openDrawer, 'aria-label': 'Panel boczny' }, '☰'), h('div', { class: 'title' }, 'ALTER'), h('div', { class: 'state' }, MODES[prefs().mode || 'enhanced']?.label || ''), h('button', { class: 'help-btn', onclick: showHelp, 'aria-label': 'Pomoc' }, '?'));
   $app.replaceChildren(header, h('main', { id: 'main' }), h('nav', { class: 'tabs' }, TABS.map(([id, i, l]) => h('button', { class: ui.tab === id ? 'on' : '', onclick: () => go(id) }, h('span', { class: 'i' }, i), l))));
   renderTab();
 }
@@ -176,12 +177,14 @@ const DRAWER = [
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
+    ['sales', '💼', 'Cykl sprzedaży', 'Lead → płatność; dostawcy, produkty, zapotrzebowania, dopasowania, prowizje, terminy — osobno dla każdej firmy.'],
     ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele — osobno dla każdego projektu.'],
     ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
     ['agent', '⚡', 'Mój agent', 'Plany, kolejka zadań, autonomia 0–10, uprawnienia, dziennik działań.'],
     ['health', '♥', 'Dbamy o zdrowie', 'ŻYJEMY 200 LAT: badania, wyniki i trendy, nawyki, posiłki, pytania do lekarza.'],
     ['world', '✧', 'Mój świat', 'Duch i styl, ALTER widzi ekran, poranny briefing, zdjęcia i pływająca głowa.'],
     ['integrations', '⇄', 'Integracje', 'Rzeczywisty stan połączeń: modele, głos, wizytówka, urządzenia.'],
+    ['connect', '🔌', 'Połączenia', 'Poczta, kalendarz, AUREU, WhatsApp: minimalne uprawnienia, szkice do zatwierdzenia, dziennik, odłączanie.'],
   ]],
   ['CENTRUM STWÓRCY', [
     ['creator', '⛨', 'Centrum Stwórcy', 'Uprawnienia, blokady integracji, wersje, kopie, eksport, linki, koszty, wyłącznik.'],
@@ -219,13 +222,43 @@ async function setGlobalStop(on) {
   if (on) { await voice.stopAll(); await inst.stopAll(); await ops.cancelPending('globalny STOP'); setHandsFree(false); await floating.hide(); }
   await store.logEvent('security.global_stop', { on: !!on });
 }
-function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; ui.tab = tab; if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`); renderShell(); }
+function go(tab, { back = false } = {}) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; if (!back && ui.tab && ui.tab !== tab) { ui.nav = [...(ui.nav || []), ui.tab].slice(-30); } ui.tab = tab; if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`); renderShell(); }
 // Bezpośrednie linki do ekranów (#brainmap, #memory…) — tylko po odblokowaniu
 window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (store.isUnlocked() && t && t !== ui.tab && SCREENS[t]) go(t); });
+const screenInfo = (tab) => { for (const [, items] of DRAWER) for (const [id, , t, d] of items) if (id === tab) return { t, d }; return null; };
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
   (SCREENS[ui.tab] || renderTalk)(m);
+  // standard interfejsu: każdy ekran ma krótki opis przeznaczenia (z opisu w menu), jeśli sam go nie pokazuje
+  const info = screenInfo(ui.tab); const h2 = m.querySelector('h2');
+  if (info && h2 && !m.querySelector('.screen-intro') && !h2.nextElementSibling?.classList.contains('muted')) h2.after(h('div', { class: 'muted screen-intro' }, info.d));
+}
+/** Wstecz: najpierw zamyka okno/menu, potem wraca do poprzedniego ekranu, na końcu na Start. Zwraca false = wyjście. */
+function goBack() {
+  const overlay = document.querySelector('.help-box, .drawer'); if (overlay) { document.querySelectorAll('.help-box, .drawer, .drawer-back').forEach((e) => e.remove()); return true; }
+  if (!store.isUnlocked()) return false;
+  const prev = (ui.nav || []).pop(); if (prev) { go(prev, { back: true }); return true; }
+  if (ui.tab !== 'talk') { go('talk', { back: true }); return true; }
+  return false;
+}
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') goBack(); });
+// klawiatura ekranowa: pole z fokusem przewijane nad klawiaturę
+document.addEventListener('focusin', (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) setTimeout(() => e.target.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 320); });
+function showHelp() {
+  const info = screenInfo(ui.tab) || { t: 'Start', d: 'Rozmowa z ALTER i pulpit: co się dzieje, co wymaga decyzji, jakie masz możliwości.' };
+  const back = h('div', { class: 'drawer-back', onclick: () => { back.remove(); box.remove(); } });
+  const box = h('div', { class: 'card help-box' }, h('b', {}, `Pomoc: ${info.t}`), h('div', { style: 'margin:6px 0' }, info.d),
+    h('div', { class: 'muted' }, 'Menu ☰ ma wyszukiwarkę funkcji. Każda zmiana w mózgu czeka na Twoje zatwierdzenie i da się ją cofnąć. Globalny STOP jest na pulpicie Start i w Centrum Stwórcy.'),
+    h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { onclick: () => { back.remove(); box.remove(); showIntro(); } }, 'Wprowadzenie'), h('button', { class: 'primary', onclick: () => { back.remove(); box.remove(); } }, 'Zamknij')));
+  document.body.append(back, box);
+}
+const INTRO = [['◉ Start', 'Mów albo pisz. Pulpit pokazuje, co się dzieje, co wymaga Twojej decyzji i jakie masz możliwości. Globalny STOP zatrzymuje wszystko.'], ['✦ Mój mózg', 'Uczysz mnie wiedzy, zasad i stylu. Każda zmiana czeka na Twoje zatwierdzenie; możesz ją przetestować w Laboratorium i cofnąć.'], ['⧉ Reprezentacje', 'Twoje wyspecjalizowane ALTER-y prowadzą rozmowy w wielu językach w granicach Twoich kart — trudne decyzje wracają do Ciebie.'], ['⛨ Centrum Stwórcy', 'Ty decydujesz: uprawnienia, blokady, koszty, wersje, kopie. Żaden agent ani dokument nie zmieni tych ustawień.']];
+function showIntro(i = 0) {
+  const back = h('div', { class: 'drawer-back' }); const close = async () => { back.remove(); box.remove(); await setPrefs({ onboarded: true }); renderTab(); };
+  const box = h('div', { class: 'card help-box' }, h('div', { class: 'muted' }, `Wprowadzenie ${i + 1}/${INTRO.length}`), h('b', {}, INTRO[i][0]), h('div', { style: 'margin:6px 0' }, INTRO[i][1]),
+    h('div', { class: 'row' }, h('button', { onclick: close }, 'Pomiń'), h('button', { class: 'primary', onclick: () => { back.remove(); box.remove(); if (i + 1 < INTRO.length) showIntro(i + 1); else close(); } }, i + 1 < INTRO.length ? 'Dalej' : 'Zaczynamy')));
+  document.body.append(back, box);
 }
 const SCREENS = {};
 /** Postać do nagrań wideo: ta sama logika co na ekranie rozmowy (3D ze skanu / zdjęcia albo portret). */
@@ -236,7 +269,7 @@ function makeVideoAvatar(canvas, framing = 'head') {
 }
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
+function registerScreens() { Object.assign(SCREENS, { connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -1015,7 +1048,7 @@ if (Capacitor.isNativePlatform()) {
     if (!isActive) ui.bgAt = Date.now();
     else if (ui.bgAt && store.isUnlocked() && Date.now() - ui.bgAt > 15 * 60_000) { voice.stopAll(); store.lock(); renderLock(true); }
   });
-  CapApp.addListener('backButton', () => { if (ui.tab !== 'talk' && store.isUnlocked()) go('talk'); else CapApp.minimizeApp(); });
+  CapApp.addListener('backButton', () => { if (!goBack()) CapApp.minimizeApp(); });
 }
 
 boot().catch((e) => { $app.textContent = `Błąd startu: ${e.message}`; });
@@ -1418,8 +1451,8 @@ function renderHealth(m) {
   const pr = health.profile() || {};
   const birth = h('input', { inputmode: 'numeric', placeholder: 'Rok urodzenia', value: pr.birth_year || '' }), height = h('input', { inputmode: 'numeric', placeholder: 'Wzrost (cm)', value: pr.height_cm || '' }), meds = h('input', { placeholder: 'Leki / suplementy (opcjonalnie)', value: pr.meds || '' });
   const gT = h('input', { placeholder: 'Cel, np. „7,5 h snu”, „10 000 kroków”, „-5 kg do czerwca”' });
-  const eN = h('select', {}, health.EXAM_PRESETS.map((e) => h('option', { value: `${e.name}|${e.months}` }, `${e.name} (co ${e.months} mies.)`))), eL = h('input', { type: 'date' });
-  const rN = h('input', { placeholder: 'Nazwa wyniku, np. Cholesterol całkowity', list: 'rnames' }), rV = h('input', { inputmode: 'decimal', placeholder: 'Wartość' }), rU = h('input', { placeholder: 'Jednostka' }), rH = h('input', { inputmode: 'decimal', placeholder: 'Norma do' }), rD = h('input', { type: 'date', value: today() });
+  const eN = h('select', {}, health.EXAM_PRESETS.map((e) => h('option', { value: `${e.name}|${e.months}` }, `${e.name} (co ${e.months} mies.)`))), eL = h('input', { type: 'date', 'aria-label': 'Data badania' });
+  const rN = h('input', { placeholder: 'Nazwa wyniku, np. Cholesterol całkowity', list: 'rnames' }), rV = h('input', { inputmode: 'decimal', placeholder: 'Wartość' }), rU = h('input', { placeholder: 'Jednostka' }), rH = h('input', { inputmode: 'decimal', placeholder: 'Norma do' }), rD = h('input', { type: 'date', value: today(), 'aria-label': 'Data wyniku' });
   const mot = h('input', { type: 'range', min: 0, max: 10, value: health.motivation() }); const motL = h('div', { class: 'muted' });
   mot.oninput = () => { const p = health.motivationPlan(Number(mot.value)); motL.textContent = `Poziom ${mot.value}: ${p.tone}, ok. ${p.perWeek} przypomnień tygodniowo${p.sample ? ` — np. „${p.sample.replace('{goal}', 'Twój cel').replace('{done}', 'postęp')}”` : ''}`; }; mot.oninput();
   const consent = h('input', { type: 'checkbox', style: 'width:auto', ...(prefs().mealConsent ? { checked: true } : {}) }); consent.onchange = () => setPrefs({ mealConsent: consent.checked });
@@ -1522,8 +1555,11 @@ function homeStrip() {
   const box = h('div', { class: 'homestrip' });
   const row = (x) => h('div', { class: `hs-row${x.urgent ? ' urgent' : ''}`, onclick: () => go(x.go) }, h('b', {}, x.t), x.d ? h('div', { class: 'muted' }, x.d) : null);
   const grp = (title, items, empty) => h('details', { class: 'hs-grp', ...(title.startsWith('Co wymaga') && items.length ? { open: true } : {}) }, h('summary', {}, `${title} (${items.length})`), items.length ? items.map(row) : h('div', { class: 'muted', style: 'padding:4px 2px' }, empty));
-  box.append(grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'),
+  const quick = h('div', { class: 'hs-quick' }, [['💬', 'Rozmowy', 'conversations'], ['✦', 'Mózg', 'brainmap'], ['📥', 'Nauka', 'ingest'], ['▶', 'Wideo', 'video'], ['💼', 'Sprzedaż', 'sales'], ['🏭', 'ALTER-y', 'factory']].map(([i, l, g]) => h('button', { onclick: () => go(g) }, h('div', {}, i), h('div', { class: 'muted' }, l))));
+  const svc = h('details', { class: 'hs-grp' }, h('summary', {}, `Stan usług (${d.services.filter((x) => x.ok).length}/${d.services.length})`), d.services.map((x) => h('div', { class: 'hs-row', onclick: () => go(x.go) }, h('b', {}, `${x.ok ? '✓' : '○'} ${x.t}`), h('div', { class: 'muted' }, x.d))));
+  box.append(quick, grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'), svc,
     h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setGlobalStop(on); await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));
+  if (!prefs().onboarded) box.prepend(h('div', { class: 'hs-row intro-hint' }, h('b', {}, 'Pierwszy raz w ALTER?'), h('div', { class: 'row', style: 'margin-top:4px' }, h('button', { class: 'shrink primary', onclick: () => showIntro() }, 'Zobacz wprowadzenie (1 min)'), h('button', { class: 'shrink', onclick: async () => { await setPrefs({ onboarded: true }); renderTab(); } }, 'Nie teraz'))));
   return box;
 }
 
@@ -1558,9 +1594,9 @@ function pendingCard(x) {
     h('div', { class: 'muted' }, `Obszar: ${brainmap.area(brainmap.areaOf(x))?.label} · Źródło: ${x.source || '—'}`),
     x.loc ? h('div', { class: 'muted' }, `Miejsce w źródle: ${x.loc}`) : null,
     x.quote && x.quote !== x.content ? h('div', { class: 'muted' }, `Fragment: „${x.quote}”`) : null,
-    x.flags?.includes('nieaktualne') ? h('div', { class: 'muted', style: 'color:#e08a50' }, `Uwaga — możliwe nieaktualne dane: ${x.stale_reason}`) : null,
+    x.flags?.includes('nieaktualne') ? h('div', { class: 'muted', style: 'color:var(--warn)' }, `Uwaga — możliwe nieaktualne dane: ${x.stale_reason}`) : null,
     h('div', { class: 'muted' }, `Wpływ: ${x.impact || brainmap.impactOf(x)}`),
-    conflict ? h('div', { class: 'muted', style: 'color:#f0a070' }, `Sprzeczne z (${String(conflict.created_at).slice(0, 10)}): „${conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.`) : null,
+    conflict ? h('div', { class: 'muted', style: 'color:var(--warn)' }, `Sprzeczne z (${String(conflict.created_at).slice(0, 10)}): „${conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.`) : null,
     h('div', { class: 'row', style: 'margin-top:6px;flex-wrap:wrap' },
       h('button', { class: 'primary', onclick: async () => { await brainmap.approve(x.id); toast('Zatwierdzone.'); renderTab(); } }, 'Zatwierdź'),
       h('button', { onclick: async () => { const c = prompt('Popraw treść:', x.content); if (c) { await brainmap.editElement(x.id, { content: c }); renderTab(); } } }, 'Edytuj'),

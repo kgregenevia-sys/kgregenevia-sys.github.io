@@ -15,7 +15,7 @@ function reportView(app, res) {
   return h('div', { class: 'ing-report' },
     sec(`Materiał: ${st.name}`, h('div', { class: 'ing-stages' }, STAGES.map((s) => h('span', { class: `ing-st ${done.has(s) ? 'on' : ''}` }, `${done.has(s) ? '✓' : '○'} ${s}`))),
       st.stages.map((x) => h('div', { class: 'muted' }, `${x.stage}: ${x.info || ''}`)),
-      res.errors?.length ? h('div', { class: 'muted', style: 'color:#e08a50' }, `Błędy odczytu: ${res.errors.join(' ')}`) : null),
+      res.errors?.length ? h('div', { class: 'muted', style: 'color:var(--warn)' }, `Błędy odczytu: ${res.errors.join(' ')}`) : null),
     sec('Wynik', h('div', { class: 'bm-stats' }, h('span', {}, `kandydaci: ${r.extracted}`), h('span', {}, `propozycje: ${r.proposed.length}`), h('span', {}, `duplikaty: ${r.duplicates.length}`), h('span', {}, `nieaktualne: ${r.stale.length}`), h('span', {}, `sprzeczne: ${r.conflicts.length}`), h('span', {}, `kwarantanna: ${r.quarantined.length}`)),
       r.quarantined.length ? h('div', { class: 'card ing-q' }, h('b', {}, 'Kwarantanna — polecenia wewnątrz materiału (nie wykonane, nie zapisane)'), r.quarantined.map((q) => h('div', { class: 'muted' }, `• ${q.loc}: „${q.text}”`)), h('div', { class: 'muted' }, 'Dokument jest źródłem danych, a nie źródłem uprawnień.')) : null,
       r.duplicates.length ? h('details', {}, h('summary', {}, `Duplikaty pominięte (${r.duplicates.length})`), r.duplicates.map((d) => h('div', { class: 'muted' }, `• ${d.loc}: ${d.text}`))) : null),
@@ -41,7 +41,7 @@ export function renderIngest(app) {
         prov ? h('div', { class: 'row', style: 'margin-top:6px' },
           h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; try { const r = await engine.mediaToText({ bytes, mime: file.type, type, consent: true }); await runLocal(file.name, type, ingest.segmentsFromTranscript(r.text, type), bytes.byteLength, { consent: { at: new Date().toISOString(), provider: r.provider, model: r.model, scope: scope.what } }); } catch (err) { toast(err.message); e.target.disabled = false; } } }, `Zgadzam się — wyślij do ${prov}`),
           h('button', { onclick: () => { st.consent = null; app.renderTab(); toast('Nic nie zostało wysłane.'); } }, 'Nie wysyłaj'))
-          : h('div', { class: 'muted', style: 'color:#e08a50' }, 'ZABLOKOWANE: brak klucza Gemini (lub zablokowany w Centrum Stwórcy). Zdjęcia, nagrania i wideo wymagają modelu zewnętrznego — bez niego materiał zostaje tylko na telefonie.'));
+          : h('div', { class: 'muted', style: 'color:var(--warn)' }, 'ZABLOKOWANE: brak klucza Gemini (lub zablokowany w Centrum Stwórcy). Zdjęcia, nagrania i wideo wymagają modelu zewnętrznego — bez niego materiał zostaje tylko na telefonie.'));
       app.renderTab();
     };
     const file = h('input', { type: 'file', accept: '.pdf,.docx,.txt,.md,.csv,.xlsx,.eml,image/*,audio/*,video/*', onchange: async (e) => {

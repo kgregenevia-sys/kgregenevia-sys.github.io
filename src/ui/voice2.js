@@ -19,7 +19,7 @@ export function renderVoicePanel(app) {
     (async () => {
       const [hl, dg] = await Promise.all([apihub.voiceServerHealth(), apihub.voiceDiag()]);
       const ls = apihub.languageStatus(hl.languages || []); const tests = apihub.langTests();
-      const row = (k, v, bad) => h('div', { class: 'row' }, h('div', { class: 'grow muted' }, k), h('b', { style: bad ? 'color:#e0603f' : '' }, v));
+      const row = (k, v, bad) => h('div', { class: 'row' }, h('div', { class: 'grow muted' }, k), h('b', { style: bad ? 'color:var(--danger-text)' : '' }, v));
       const langRow = (l) => { const t = tests[l] || {}; return h('div', { class: 'row voice-lang', style: 'align-items:center' }, h('div', { class: 'grow' }, name(l), h('div', { class: 'muted' }, t.at ? `${t.generated ? `wygenerowano ${fmtDate(t.at)} · ${t.ms} ms · ${t.quality?.seconds?.toFixed?.(1) ?? '?'} s · ${t.technicalOk ? 'sygnał poprawny' : 'sygnał podejrzany'}` : `błąd: ${t.error}`}${t.approved === true ? ' · ZAAKCEPTOWANY przez Ciebie' : t.approved === false ? ' · odrzucony przez Ciebie' : ''}` : 'nieprzetestowany')),
         h('button', { class: 'shrink', onclick: async (e) => { e.target.disabled = true; try { const r = await apihub.testLanguage(l); const a = new Audio(URL.createObjectURL(r.blob)); a.play().catch(() => {}); app.ui.voiceListen = l; app.renderTab(); } catch (err) { toast(err.message); app.renderTab(); } } }, 'Testuj'),
         t.generated && t.approved == null ? [h('button', { class: 'shrink primary', onclick: async () => { await apihub.approveLanguage(l, true); app.renderTab(); } }, 'Brzmi dobrze'), h('button', { class: 'shrink danger', onclick: async () => { await apihub.approveLanguage(l, false); app.renderTab(); } }, 'Źle')] : null); };
@@ -30,7 +30,7 @@ export function renderVoicePanel(app) {
           row('Brakujące próbki po restarcie', hl.missing_samples?.length ? hl.missing_samples.length : 0, hl.missing_samples?.length > 0),
           row('Klon gotowy', hl.ok ? 'tak' : 'nie', !hl.ok),
           hl.last_error ? row('Ostatni błąd', `${hl.last_error.error} (${fmtDate(hl.last_error.at)})`, true) : null,
-          (hl.warnings || []).map((w) => h('div', { class: 'muted', style: 'color:#e08a50' }, `⚠ ${w}`))),
+          (hl.warnings || []).map((w) => h('div', { class: 'muted', style: 'color:var(--warn)' }, `⚠ ${w}`))),
         sec('Czas generowania', Object.keys(hl.stats || {}).length ? Object.entries(hl.stats).map(([l, s]) => row(name(l === 'zh-cn' ? 'zh' : l), `śr. ${s.avg_ms} ms · ostatnio ${s.last_ms} ms · ${s.count}×`)) : h('div', { class: 'muted' }, 'Brak generowań od startu serwera.')),
         sec('Tryb głosu', h('select', { onchange: async (e) => { await apihub.setHub({ voiceStyle: e.target.value }); toast('Tryb głosu zapisany.'); } }, Object.entries(apihub.VOICE_STYLES).map(([k, v]) => h('option', { value: k, ...((apihub.hub().voiceStyle || 'naturalny') === k ? { selected: true } : {}) }, v)))),
         sec(`Języki — zaakceptowane: ${ls.approved.length} · do odsłuchu: ${ls.generated.length} · nieprzetestowane: ${ls.untested.length}`,
