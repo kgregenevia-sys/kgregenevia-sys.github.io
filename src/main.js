@@ -117,6 +117,7 @@ async function afterUnlock() {
   // Nowa instalacja (brak jakichkolwiek danych): od razu bieżący schemat — nie ma czego migrować ani o czym informować.
   if (store.get('settings', 'schema')?.value == null && !store.all('messages').length && !store.all('memories').length && !store.all('brains').length) await store.setSetting('schema', core.SCHEMA);
   await engine.ensureDefaults();
+  await ops.recoverAfterRestart();
   registerAll();
   const mig = await core.migrate().catch((e) => ({ error: e.message }));
   if (mig?.ran?.length && mig.from >= 1) toast(`Zaktualizowano dane do wersji ${APP_VERSION} (kopia sprzed aktualizacji zapisana).`);

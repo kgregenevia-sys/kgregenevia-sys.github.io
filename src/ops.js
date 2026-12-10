@@ -48,3 +48,10 @@ export async function cancelPending(reason = 'globalny STOP') {
   await store.logEvent('ops.global_stop', { cancelled, irreversible, reason });
   return { cancelled, irreversible };
 }
+
+/** Po restarcie aplikacji: operacje „w toku” nie mogły się dokończyć — oznaczamy je jako przerwane (do świadomego ponowienia). */
+export async function recoverAfterRestart() {
+  let n = 0; for (const o of store.all('ops')) if (o.status === 'w toku') { await store.put('ops', { ...o, status: 'przerwana (restart)', interrupted_at: new Date().toISOString() }); n++; }
+  if (n) await store.logEvent('ops.recovered', { interrupted: n });
+  return n;
+}

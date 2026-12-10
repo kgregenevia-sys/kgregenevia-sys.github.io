@@ -576,7 +576,8 @@ async function instanceChatRun(inst, pkg, text, { signal, onDelta, opId }) {
   if (!rep && budget().perConversationUsd > 0 && conversationCost(inst.id) >= budget().perConversationUsd) throw Object.assign(new Error(`Limit kosztów rozmowy (${budget().perConversationUsd} USD) osiągnięty.`), { code: 'BUDGET' });
   const hits = detectInjection(text); if (hits.length) await store.logEvent('guard.injection', { source: `instancja ${inst.name}`, hits: hits.length });
   const card = nego.normalizeCard(inst.control || {});
-  await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000), op_id: opId });
+  // ponowienie po utracie połączenia (ten sam identyfikator operacji): wiadomość rozmówcy zapisana tylko raz
+  if (!opId || !store.all('sessions').some((m) => m.op_id === opId && m.role === 'user')) await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000), op_id: opId });
   const hist = inst$.messages(inst.id).filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => ({ role: m.role, content: m.content }));
   // Dziedziczenie: tylko zatwierdzona wiedza biznesowa z obszarów, do których rozmowa ma dostęp.
   const know = rep ? factory.inheritedKnowledge(rep).map((m) => `- [${brainmap.KTYPES[m.ktype] || m.kind}; ${brainmap.area(brainmap.areaOf(m))?.label}] ${m.content}`).join('\n') : brainmap.businessKnowledgeFor(Array.isArray(inst.areas) ? inst.areas : null);

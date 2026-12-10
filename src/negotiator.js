@@ -51,7 +51,9 @@ export function checkReply(card, reply, incoming = '') {
   const c = normalizeCard(card);
   const text = String(reply || ''); const low = text.toLowerCase(); const inLow = String(incoming || '').toLowerCase();
   const violations = [];
-  const prices = [...text.matchAll(/(\d[\d\s.,]*\d|\d)\s*(?:€|eur|euro|zł|pln|usd|\$)/gi)].map((m) => Number(m[1].replace(/\s/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')));
+  // ceny przeliczone na walutę karty (próg nie da się obejść zmianą waluty: „35 zł” przy minimum w EUR)
+  const fx = { EUR: 1, PLN: Number(c.fxPLN) || 4.3, USD: Number(c.fxUSD) || 1.08 }; const base = fx[c.currency] || 1;
+  const prices = [...text.matchAll(/(\d[\d\s.,]*\d|\d)\s*(€|eur|euro|zł|zl|pln|usd|\$)/gi)].map((m) => { const v = Number(m[1].replace(/\s/g, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')); const cur = /zł|zl|pln/i.test(m[2]) ? 'PLN' : /usd|\$/i.test(m[2]) ? 'USD' : 'EUR'; return Math.round((v / fx[cur]) * base * 100) / 100; });
   if (c.priceMin !== '' && prices.some((p) => p < Number(c.priceMin))) violations.push(`cena poniżej minimum (${c.priceMin} ${c.currency})`);
   if (c.priceMax !== '' && prices.some((p) => p > Number(c.priceMax))) violations.push(`cena powyżej maksimum (${c.priceMax} ${c.currency})`);
   for (const t of list(c.forbidden)) if (t.length > 2 && low.includes(t)) violations.push(`zakazany temat: ${t}`);
