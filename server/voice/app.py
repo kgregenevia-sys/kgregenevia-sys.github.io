@@ -1,11 +1,15 @@
 """ALTER Voice Server — klon głosu właściciela (XTTS-v2, 17 języków), bez płatnych usług.
 
-Uruchomienie: własny serwer/VPS albo PRYWATNY Hugging Face Space (CPU, darmowy).
+Uruchomienie: własny komputer z GPU/CPU (autostart: systemd / Docker / Harmonogram zadań Windows) albo PRYWATNY Space.
 Bezpieczeństwo: każde żądanie wymaga tokenu (ALTER_TOKEN). Próbki głosu leżą tylko na tym serwerze (VOICE_DIR).
 Licencja modelu XTTS-v2: Coqui Public Model License — użytek NIEKOMERCYJNY. Do komercjalizacji: zamiana silnika
 na licencję komercyjną (np. OpenVoice V2 — MIT) bez zmian w aplikacji (ten sam interfejs /tts).
+
+rc.3: manifest próbek (po restarcie serwer wie, ilu próbek się spodziewa, i zgłasza brakujące), diagnostyka /diag,
+usuwanie próbek na żądanie (DELETE /voice), metryki jakości nagrania w nagłówkach, tryby głosu (tempo, intonacja,
+stanowczość), statystyki czasu generowania per język, ostatni błąd.
 """
-import io, os, glob, json, subprocess, tempfile, time, threading
+import io, os, glob, json, shutil, subprocess, tempfile, time, threading, hashlib, datetime
 os.environ.setdefault("COQUI_TOS_AGREED", "1")
 import numpy as np, soundfile as sf, torch
 from fastapi import FastAPI, Header, HTTPException, UploadFile, File
@@ -13,16 +17,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+VERSION = "rc3"
 TOKEN = os.environ.get("ALTER_TOKEN", "")
 VOICE_DIR = os.environ.get("VOICE_DIR", "/data/voice")
 MODEL_DIR = os.environ.get("XTTS_DIR", "")
 LANGS = ["pl", "en", "de", "fr", "es", "it", "pt", "nl", "cs", "tr", "ru", "ar", "zh-cn", "ja", "ko", "hu", "hi"]
+STYLES = {  # tryby głosu: tempo, zmienność intonacji (temperature), powtórzenia
+    "naturalny": {"speed": 1.0, "temperature": 0.65},
+    "spokojny": {"speed": 0.92, "temperature": 0.5},
+    "dynamiczny": {"speed": 1.08, "temperature": 0.8},
+    "stanowczy": {"speed": 0.98, "temperature": 0.45},
+}
 torch.set_num_threads(max(1, os.cpu_count() or 1))
+MANIFEST = lambda: os.path.join(VOICE_DIR, "manifest.json")
+now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 app = FastAPI(title="ALTER Voice Server")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], expose_headers=["X-Synth-Ms", "X-Audio-Seconds", "X-Audio-Rms", "X-Audio-Peak", "X-Audio-Clipping", "X-Voice-Style"])
 _lock = threading.Lock()
-state = {"model": None, "latents": None, "samples": 0, "seconds": 0.0}
+state = {"model": None, "model_error": None, "latents": None, "samples": 0, "seconds": 0.0, "missing": [], "started_at": now(), "last_error": None, "stats": {}}
 
 
 def auth(authorization: str | None, alter_token: str | None = None):
@@ -51,10 +64,30 @@ def load_model():
     return m
 
 
+def read_manifest():
+    try:
+        with open(MANIFEST()) as f: return json.load(f)
+    except Exception: return {"samples": []}
+
+
+def write_manifest(m):
+    tmp = MANIFEST() + ".tmp"
+    with open(tmp, "w") as f: json.dump(m, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, MANIFEST())
+
+
 def refresh_latents():
     wavs = sorted(glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")))
-    if not wavs:
-        state.update(latents=None, samples=0, seconds=0.0); return
+    man = read_manifest(); present = {os.path.basename(w) for w in wavs}
+    # manifest = lista próbek, które MUSZĄ być na dysku; brak pliku po restarcie jest zgłaszany, a nie ukrywany
+    state["missing"] = [s["file"] for s in man.get("samples", []) if s["file"] not in present]
+    known = {s["file"] for s in man.get("samples", [])}
+    for w in wavs:  # próbki sprzed rc.3 (bez manifestu) — dopisujemy
+        if os.path.basename(w) not in known:
+            man.setdefault("samples", []).append({"file": os.path.basename(w), "seconds": round(sf.info(w).duration, 1), "added_at": now(), "sha256": hashlib.sha256(open(w, "rb").read()).hexdigest()})
+    if os.access(VOICE_DIR, os.W_OK): write_manifest(man)
+    if not wavs or state["model"] is None:
+        state.update(latents=None, samples=len(wavs), seconds=round(sum(sf.info(w).duration for w in wavs), 1)); return
     with _lock:
         gpt, spk = state["model"].get_conditioning_latents(audio_path=wavs, max_ref_length=60, sound_norm_refs=True)
         state["latents"] = (gpt, spk)
@@ -65,51 +98,108 @@ def refresh_latents():
 @app.on_event("startup")
 def startup():
     os.makedirs(VOICE_DIR, exist_ok=True)
-    state["model"] = load_model()
+    try: state["model"] = load_model()
+    except Exception as e: state["model_error"] = f"{type(e).__name__}: {e}"[:300]
     refresh_latents()
+
+
+def warnings():
+    w = []
+    if state["model"] is None: w.append(f"Model głosu nie jest załadowany: {state['model_error'] or 'nieznany błąd'}")
+    if state["missing"]: w.append(f"Po restarcie brakuje {len(state['missing'])} próbek głosu z manifestu ({', '.join(state['missing'][:3])}) — sprawdź katalog VOICE_DIR / wolumen danych.")
+    if not state["samples"]: w.append("Brak próbek głosu — klon nie zadziała, dopóki nie wyślesz nagrania (za zgodą).")
+    elif state["seconds"] < 10: w.append(f"Mało materiału głosowego ({state['seconds']} s) — jakość klonu będzie słaba; zalecane 30–120 s.")
+    if not os.access(VOICE_DIR, os.W_OK): w.append(f"Katalog próbek {VOICE_DIR} jest tylko do odczytu.")
+    return w
 
 
 @app.get("/health")
 def health(authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
-    return {"ok": state["latents"] is not None, "engine": "xtts-v2", "license": "CPML (niekomercyjna)", "languages": LANGS,
-            "samples": state["samples"], "seconds": state["seconds"]}
+    return {"ok": state["latents"] is not None, "version": VERSION, "engine": "xtts-v2", "license": "CPML (niekomercyjna)", "languages": LANGS, "styles": list(STYLES),
+            "model_loaded": state["model"] is not None, "model_error": state["model_error"], "samples": state["samples"], "seconds": state["seconds"],
+            "missing_samples": state["missing"], "warnings": warnings(), "last_error": state["last_error"], "stats": state["stats"], "started_at": state["started_at"]}
+
+
+@app.get("/diag")
+def diag(authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
+    auth(authorization, x_alter_token)
+    du = shutil.disk_usage(VOICE_DIR)
+    return {"voice_dir": VOICE_DIR, "voice_dir_writable": os.access(VOICE_DIR, os.W_OK), "disk_free_gb": round(du.free / 1e9, 1),
+            "model_dir": MODEL_DIR or "pobierany automatycznie", "model_dir_exists": bool(MODEL_DIR) and os.path.isdir(MODEL_DIR),
+            "device": "cuda" if torch.cuda.is_available() else "cpu", "threads": torch.get_num_threads(), "manifest": read_manifest().get("samples", []), "warnings": warnings()}
 
 
 class TTSReq(BaseModel):
     text: str
     language: str = "pl"
-    speed: float = 1.0
+    speed: float | None = None
+    style: str = "naturalny"
 
 
 @app.post("/tts")
 def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
-    if state["latents"] is None: raise HTTPException(409, "Brak próbek głosu — wyślij nagrania na /enroll")
+    if state["model"] is None:
+        state["last_error"] = {"at": now(), "error": f"Model głosu nie jest załadowany: {state['model_error']}"}; raise HTTPException(503, state["last_error"]["error"])
+    if state["latents"] is None:
+        msg = "Brak próbek głosu — wyślij nagrania na /enroll" if not state["missing"] else f"Brak próbek po restarcie ({len(state['missing'])} brakujących plików)"
+        state["last_error"] = {"at": now(), "error": msg}; raise HTTPException(409, msg)
     lang = {"zh": "zh-cn"}.get(req.language, req.language)
     if lang not in LANGS: raise HTTPException(400, f"Nieobsługiwany język: {req.language}")
+    st = STYLES.get(req.style, STYLES["naturalny"]); speed = req.speed or st["speed"]
     text = req.text.strip()[:1200]
     t0 = time.time()
-    with _lock:
-        gpt, spk = state["latents"]
-        out = state["model"].inference(text, lang, gpt, spk, temperature=0.65, speed=req.speed, enable_text_splitting=True)
-    wav = np.asarray(out["wav"], dtype=np.float32)
+    try:
+        with _lock:
+            gpt, spk = state["latents"]
+            out = state["model"].inference(text, lang, gpt, spk, temperature=st["temperature"], speed=speed, enable_text_splitting=True)
+    except Exception as e:
+        state["last_error"] = {"at": now(), "error": f"{type(e).__name__}: {e}"[:300], "language": lang}; raise HTTPException(500, state["last_error"]["error"])
+    wav = np.asarray(out["wav"], dtype=np.float32); ms = int((time.time() - t0) * 1000)
+    secs = len(wav) / 24000; rms = float(np.sqrt(np.mean(wav ** 2))) if len(wav) else 0.0; peak = float(np.max(np.abs(wav))) if len(wav) else 0.0
+    clip = float(np.mean(np.abs(wav) > 0.99)) if len(wav) else 0.0
+    s = state["stats"].setdefault(lang, {"count": 0, "avg_ms": 0, "last_ms": 0, "last_ok_at": None})
+    s["avg_ms"] = int((s["avg_ms"] * s["count"] + ms) / (s["count"] + 1)); s["count"] += 1; s["last_ms"] = ms; s["last_ok_at"] = now()
     buf = io.BytesIO(); sf.write(buf, wav, 24000, format="WAV")
-    return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Synth-Ms": str(int((time.time() - t0) * 1000))})
+    return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Synth-Ms": str(ms), "X-Audio-Seconds": f"{secs:.2f}", "X-Audio-Rms": f"{rms:.4f}", "X-Audio-Peak": f"{peak:.3f}", "X-Audio-Clipping": f"{clip:.4f}", "X-Voice-Style": req.style})
 
 
 @app.post("/enroll")
 async def enroll(file: UploadFile = File(...), consent: str = "", authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
-    """Dodaje nagranie do profilu głosu — tylko z wyraźną zgodą właściciela (consent=tak)."""
     auth(authorization, x_alter_token)
-    if consent != "tak": raise HTTPException(400, "Wymagana zgoda właściciela (consent=tak)")
+    if consent != "tak": raise HTTPException(400, "Brak zgody właściciela na użycie nagrania do klonu głosu (consent=tak)")
     with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "a.wav")[1] or ".bin", delete=False) as tmp:
-        tmp.write(await file.read()); raw = tmp.name
-    n = len(glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")))
+        tmp.write(await file.read()); src = tmp.name
+    names = sorted(glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")))
+    n = (int(os.path.basename(names[-1])[6:10]) + 1) if names else 0
     dst = os.path.join(VOICE_DIR, f"clean_{n:04d}.wav")
-    clean_audio(raw, dst); os.unlink(raw)
+    try: clean_audio(src, dst)
+    finally: os.unlink(src)
     dur = sf.info(dst).duration
-    if dur < 2.0:
-        os.unlink(dst); raise HTTPException(422, "Nagranie po oczyszczeniu krótsze niż 2 s")
+    man = read_manifest(); man.setdefault("samples", []).append({"file": os.path.basename(dst), "seconds": round(dur, 1), "added_at": now(), "sha256": hashlib.sha256(open(dst, "rb").read()).hexdigest()}); write_manifest(man)
     refresh_latents()
     return {"ok": True, "added_seconds": round(dur, 1), "samples": state["samples"], "seconds": state["seconds"]}
+
+
+@app.delete("/voice")
+def delete_all(confirm: str = "", authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
+    """Usunięcie WSZYSTKICH próbek głosu na żądanie właściciela (confirm=USUN). Nieodwracalne."""
+    auth(authorization, x_alter_token)
+    if confirm != "USUN": raise HTTPException(400, "Potwierdź usunięcie: confirm=USUN")
+    n = 0
+    for w in glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")): os.unlink(w); n += 1
+    write_manifest({"samples": [], "deleted_at": now(), "deleted": n})
+    state.update(latents=None, samples=0, seconds=0.0, missing=[])
+    return {"ok": True, "deleted": n}
+
+
+@app.delete("/voice/{name}")
+def delete_one(name: str, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
+    auth(authorization, x_alter_token)
+    if not (name.startswith("clean_") and name.endswith(".wav") and "/" not in name): raise HTTPException(400, "Nieprawidłowa nazwa próbki")
+    p = os.path.join(VOICE_DIR, name)
+    if os.path.exists(p): os.unlink(p)
+    man = read_manifest(); man["samples"] = [s for s in man.get("samples", []) if s["file"] != name]; write_manifest(man)
+    refresh_latents()
+    return {"ok": True, "samples": state["samples"]}

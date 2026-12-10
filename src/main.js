@@ -39,6 +39,8 @@ import * as brain2 from './ui/brain2.js';
 import * as learn2 from './ui/learn2.js';
 import * as agents2 from './ui/agents2.js';
 import * as costsUi from './ui/costs.js';
+import * as video2 from './ui/video2.js';
+import * as voice2 from './ui/voice2.js';
 import * as ops from './ops.js';
 
 const APP_VERSION = core.APP_VERSION;
@@ -164,12 +166,13 @@ const DRAWER = [
     ['avatar3d', '◐', 'Moja postać', 'Wygląd ALTER: cała głowa 3D albo portret; kadr głowa lub z tułowiem.'],
     ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Kontrola jakości i ruchu.'],
     ['mirror', '◫', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo.'],
-    ['apihub', '♪', 'Mój głos', 'Twój klon głosu, języki z rzeczywistym testem, próbki za zgodą, serwer głosu.'],
+    ['voicepanel', '♪', 'Mój głos', 'Stan serwera głosu, próbki, języki przetestowane i nie, czasy, błędy, tryby głosu, usuwanie próbek.'],
+    ['apihub', '⇋', 'Silniki i serwer głosu', 'Adres i token serwera głosu, wybór silników mowy, rozpoznawania i postaci.'],
     ['factory', '🏭', 'Fabryka reprezentacji', 'Utwórz nowego ALTER: Negocjator, Dyrektor Handlowy, Analityk, Tłumacz… — test i aktywacja przez Ciebie.'],
     ['conversations', '💬', 'Centrum rozmów', 'Wszystkie rozmowy naraz: etap, ryzyko, ustalenia, decyzje, następny krok; przejmij, wstrzymaj, zakończ.'],
     ['instances', '⧉', 'Moje instancje', 'Rozmowy naraz w wielu językach — każda z własną kartą sterowania (negocjator).'],
     ['card', '◇', 'Moja wizytówka', 'Twój przedstawiciel AI dla klientów: zakres informacji, linki z terminem, QR.'],
-    ['video', '▶', 'Wiadomości wideo', 'Twój wizerunek mówiący Twoim głosem — stan modułu.'],
+    ['video', '▶', 'Wiadomości wideo', 'Twoja postać mówi Twoim głosem: treść, język, tło, kadr, podgląd, zapis pliku, biblioteka.'],
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
@@ -225,9 +228,15 @@ function renderTab() {
   (SCREENS[ui.tab] || renderTalk)(m);
 }
 const SCREENS = {};
-const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x) };
+/** Postać do nagrań wideo: ta sama logika co na ekranie rozmowy (3D ze skanu / zdjęcia albo portret). */
+function makeVideoAvatar(canvas, framing = 'head') {
+  if (prefs().avatarMode === '3d' && ui.profile && ui.scanImg) { const a = new Face3DAvatar(canvas, { framing }); a.setFaceFromPixels(ui.scanImg, Float32Array.from(ui.profile.neutral), ui.profile.w, ui.profile.h, ui.profile); return a; }
+  if (prefs().avatarMode === '3d' && ui.photo && ui.face?.landmarks) { const a = new Face3DAvatar(canvas, { framing }); a.setFace(ui.photo, ui.face.landmarks).catch(() => {}); return a; }
+  const a = new PortraitAvatar(canvas); if (ui.photo) a.setPhoto(ui.photo, ui.face); else a.start(); return a;
+}
+const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
+function registerScreens() { Object.assign(SCREENS, { voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -1623,9 +1632,6 @@ function renderCreator(m) {
 }
 
 // ---------- Wiadomości wideo (moduł 14) — stan rzeczywisty ----------
-function renderVideo(m) {
-  m.append(h('h2', {}, 'Wiadomości wideo'), sec('Stan modułu: NIE ROZPOCZĘTO', h('div', {}, 'Gotowe składniki: Twoja postać 3D ze skanu, ruch ust według głosek (wizemy), Twój klon głosu przez serwer głosu.'), h('div', { class: 'muted', style: 'margin-top:6px' }, 'Brakuje: nagrywania animacji postaci zsynchronizowanej z wygenerowanym głosem do pliku wideo, podglądu przed wysłaniem, historii nagrań i oznaczenia „cyfrowa reprezentacja AI” w nagraniu. Nie pokazuję tu przycisków, które by nie działały.')), hubItem('◐', 'Moja postać', 'Podgląd postaci 3D', () => go('avatar3d')), hubItem('♪', 'Mój głos', 'Test głosu w wybranym języku', () => go('apihub')));
-}
 
 // ---------- Negocjator: karta sterowania rozmową ----------
 function controlCardEditor(x) {

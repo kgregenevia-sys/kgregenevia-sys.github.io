@@ -1,0 +1,23 @@
+# ALTER Voice Server — autostart na komputerze z Linuksem (systemd). Serwer startuje sam po włączeniu komputera
+# i po awarii — nie trzeba niczego uruchamiać ręcznie przy korzystaniu z ALTER.
+# Instalacja:  sudo cp alter-voice.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now alter-voice
+# Diagnostyka: systemctl status alter-voice ; journalctl -u alter-voice -n 100
+[Unit]
+Description=ALTER Voice Server (XTTS-v2, klon głosu właściciela)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alter
+WorkingDirectory=/opt/alter-voice
+EnvironmentFile=/etc/alter-voice.env
+# /etc/alter-voice.env:  ALTER_TOKEN=<długi losowy token>   VOICE_DIR=/var/lib/alter-voice   XTTS_DIR=<katalog modelu, opcjonalnie>
+ExecStart=/opt/alter-voice/venv/bin/python -m uvicorn app:app --host 0.0.0.0 --port 7860
+Restart=always
+RestartSec=5
+# próbki głosu przetrwają restart i aktualizację: osobny, trwały katalog danych
+StateDirectory=alter-voice
+
+[Install]
+WantedBy=multi-user.target

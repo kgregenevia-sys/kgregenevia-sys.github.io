@@ -135,7 +135,7 @@ async def main():
             await page.fill("main textarea[placeholder^='Wiadomość od rozmówcy']", "Was ist Ihr bester Preis?"); await page.click("main >> text=Odpowiedz jako ALTER"); await W(2500)
             t = await main_t()
             check(f"tryb {mode}: {label}", label in t and needle in t and len(BODIES) == n1 + 1, re.sub(r"\s+", " ", t)[-140:])
-        await drawer("Wiadomości wideo"); check("wideo: uczciwy stan NIE ROZPOCZĘTO", "NIE ROZPOCZĘTO" in await main_t())
+        await drawer("Wiadomości wideo"); check("wideo: ekran z przepływem i uczciwym opisem (animowana postać, nie fotorealizm)", "Wygeneruj wideo" in await main_t() and "nie fotorealistyczne" in await main_t())
         check("brak błędów JS", not errs, "; ".join(errs)[:200])
         await page.screenshot(path="/home/claude/e2e/60_v11.png"); await b.close()
     print(f"WYNIK: {sum(R)}/{len(R)} PASS")

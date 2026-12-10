@@ -1,0 +1,21 @@
+# ALTER Voice Server w Dockerze — restartuje się sam (restart: unless-stopped), próbki na trwałym wolumenie.
+# Start jednorazowy:  ALTER_TOKEN=<token> docker compose up -d     Diagnostyka:  docker compose logs -f
+services:
+  alter-voice:
+    build: .
+    restart: unless-stopped
+    ports: ["7860:7860"]
+    environment:
+      ALTER_TOKEN: ${ALTER_TOKEN:?ustaw ALTER_TOKEN}
+      VOICE_DIR: /data/voice
+    volumes:
+      - alter-voice-data:/data/voice          # próbki głosu + manifest (przetrwają restart i aktualizację obrazu)
+      - alter-voice-models:/root/.local/share/tts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,os;urllib.request.urlopen(urllib.request.Request('http://localhost:7860/health',headers={'X-Alter-Token':os.environ['ALTER_TOKEN']}))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+volumes:
+  alter-voice-data:
+  alter-voice-models:

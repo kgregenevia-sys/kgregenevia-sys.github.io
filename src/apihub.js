@@ -55,19 +55,56 @@ export async function voiceServerHealth() {
 }
 
 /** Synteza Twoim głosem. Zwraca { blob, ms } albo rzuca błąd (aplikacja wtedy wraca do głosu systemu). */
-export async function synthMyVoice(text, lang, { signal } = {}) {
+export async function synthMyVoice(text, lang, { signal, style = null } = {}) {
   const vs = voiceServer();
   if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
   const t0 = performance.now();
   const r = await fetch(`${vs.url}/tts`, {
     method: 'POST', signal,
     headers: { 'content-type': 'application/json', ...authHeaders(vs) },
-    body: JSON.stringify({ text, language: lang }),
+    body: JSON.stringify({ text, language: lang, style: style || hub().voiceStyle || 'naturalny' }),
   });
-  if (!r.ok) throw new Error(`Serwer głosu: HTTP ${r.status}`);
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(`Serwer głosu: HTTP ${r.status}${d.detail ? ` — ${d.detail}` : ''}`), { status: r.status }); }
   const blob = await r.blob();
+  const hd = (k) => Number(r.headers.get(k) || 0);
+  const quality = { serverMs: hd('X-Synth-Ms'), seconds: hd('X-Audio-Seconds'), rms: hd('X-Audio-Rms'), peak: hd('X-Audio-Peak'), clipping: hd('X-Audio-Clipping') };
   await store.put('costs', { provider: 'alter-voice', model: 'xtts-v2', input: text.length, output: 0, usd: 0, purpose: 'tts', ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
-  return { blob, latencyMs: Math.round(performance.now() - t0) };
+  return { blob, latencyMs: Math.round(performance.now() - t0), quality };
+}
+
+// ---------- ORDER 002: panel głosu — stan serwera, diagnostyka, języki przetestowane, usuwanie próbek ----------
+export const VOICE_STYLES = { naturalny: 'Naturalny', spokojny: 'Spokojny (wolniej, równiej)', dynamiczny: 'Dynamiczny (szybciej, żywiej)', stanowczy: 'Stanowczy (równo, pewnie)' };
+export const TEST_SENTENCES = { pl: 'Dzień dobry, mówi cyfrowy przedstawiciel Michała Gajdy.', en: 'Good morning, this is the digital representative of Michał Gajda.', de: 'Guten Tag, hier spricht der digitale Vertreter von Michał Gajda.', fr: 'Bonjour, ici le représentant numérique de Michał Gajda.', es: 'Buenos días, le habla el representante digital de Michał Gajda.', it: 'Buongiorno, sono il rappresentante digitale di Michał Gajda.', pt: 'Bom dia, fala o representante digital de Michał Gajda.', nl: 'Goedendag, u spreekt met de digitale vertegenwoordiger van Michał Gajda.', cs: 'Dobrý den, mluví digitální zástupce Michała Gajdy.', tr: 'Günaydın, Michał Gajda’nın dijital temsilcisi konuşuyor.', ru: 'Добрый день, говорит цифровой представитель Михала Гайды.', ar: 'صباح الخير، معكم الممثل الرقمي لميخائيل غايدا.', zh: '您好，我是米哈乌·盖达的数字代表。', ja: 'こんにちは、ミハウ・ガイダのデジタル代理人です。', ko: '안녕하세요, 미하우 가이다의 디지털 대리인입니다.', hu: 'Jó napot, Michał Gajda digitális képviselője beszél.', hi: 'नमस्ते, मैं मिहाउ गायदा का डिजिटल प्रतिनिधि हूँ।' };
+export const langTests = () => store.get('settings', 'voiceLangTests')?.value || {};
+async function saveLangTest(lang, patch) { await store.setSetting('voiceLangTests', { ...langTests(), [lang]: { ...(langTests()[lang] || {}), ...patch } }); }
+
+/** Test języka: rzeczywiste wygenerowanie zdania. Język jest „przetestowany” dopiero po Twoim odsłuchu i akceptacji. */
+export async function testLanguage(lang, { signal } = {}) {
+  try {
+    const r = await synthMyVoice(TEST_SENTENCES[lang] || TEST_SENTENCES.en, lang, { signal });
+    const okAudio = r.quality.seconds > 0.8 && r.quality.rms > 0.005 && r.quality.clipping < 0.01;
+    await saveLangTest(lang, { at: new Date().toISOString(), generated: true, technicalOk: okAudio, ms: r.quality.serverMs || r.latencyMs, quality: r.quality, approved: null, error: null });
+    await store.logEvent('voice.lang_test', { lang, ok: okAudio, ms: r.quality.serverMs });
+    return { ...r, technicalOk: okAudio };
+  } catch (e) { await saveLangTest(lang, { at: new Date().toISOString(), generated: false, technicalOk: false, error: e.message, approved: null }); throw e; }
+}
+export async function approveLanguage(lang, ok) { await saveLangTest(lang, { approved: !!ok, approved_at: new Date().toISOString() }); await store.logEvent('voice.lang_approved', { lang, ok: !!ok }); }
+/** Podział języków: zaakceptowane (odsłuchane), wygenerowane technicznie, z błędem, nieprzetestowane. */
+export function languageStatus(serverLangs = []) {
+  const t = langTests(); const all = [...new Set([...(serverLangs.map((l) => (l === 'zh-cn' ? 'zh' : l))), ...Object.keys(TEST_SENTENCES)])];
+  return { approved: all.filter((l) => t[l]?.approved === true), generated: all.filter((l) => t[l]?.generated && t[l]?.approved !== true && t[l]?.approved !== false), rejected: all.filter((l) => t[l]?.approved === false), failed: all.filter((l) => t[l] && !t[l].generated), untested: all.filter((l) => !t[l]) };
+}
+export async function voiceDiag() {
+  const vs = voiceServer(); if (!vs) return { ok: false, reason: 'brak adresu serwera' };
+  try { const r = await fetch(`${vs.url}/diag`, { headers: authHeaders(vs) }); return r.ok ? { ok: true, ...(await r.json()) } : { ok: false, reason: `HTTP ${r.status}` }; } catch (e) { return { ok: false, reason: e.message }; }
+}
+/** Usunięcie wszystkich próbek głosu na serwerze (nieodwracalne; w aplikacji poprzedzone PIN-em). */
+export async function deleteVoiceSamples() {
+  const vs = voiceServer(); if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
+  const r = await fetch(`${vs.url}/voice?confirm=USUN`, { method: 'DELETE', headers: authHeaders(vs) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+  await store.setSetting('voiceLangTests', {}); await store.logEvent('voice.samples_deleted', { deleted: j.deleted });
+  return j;
 }
 
 /** Dodanie nagrania do profilu głosu na serwerze — wyłącznie po wyraźnej zgodzie właściciela (consent=tak). */

@@ -51,7 +51,7 @@ async def main():
         await page.click("header.top .burger"); await page.wait_for_timeout(300)
         t = await page.inner_text(".drawer")
         check("panel: nowe dodatki 0.4 (styl, głos, agent, wizytówka, API Hub)", all(x in t for x in ["Mój głos", "Mój agent", "Moja wizytówka", "Integracje", "Uczmy się razem"]))
-        await page.click(".drawer .item >> text=Mój głos"); await page.wait_for_timeout(300)
+        await page.click(".drawer .item >> text=Silniki i serwer głosu"); await page.wait_for_timeout(300)
 
         # --- API Hub + PRAWDZIWY serwer głosu ---
         await page.select_option("main select >> nth=0", "alter-voice")
