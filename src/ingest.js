@@ -254,7 +254,40 @@ export async function readLocal({ name, mime, bytes, pdfjs }) {
 
 /** Zakres danych do wysłania do modelu zewnętrznego — pokazywany przed zgodą. */
 export function consentScope({ name, size, type, provider = 'gemini', model = '' }) {
-  return { name, type: TYPES[type] || type, bytes: size, provider, model, what: type === 'audio' ? 'całe nagranie (dźwięk) — w celu transkrypcji z czasem' : type === 'video' ? 'całe nagranie wideo — opis i transkrypcja' : type === 'pdf' ? 'cały plik PDF (skan) — odczyt tekstu' : 'cały obraz — odczyt tekstu i opis', retention: 'zgodnie z zasadami dostawcy; ALTER nie zapisuje kopii u dostawcy' };
+  return { name, type: TYPES[type] || type, bytes: size, provider, model, what: type === 'audio' ? 'całe nagranie (dźwięk) — w celu transkrypcji z czasem' : type === 'video' ? 'całe nagranie wideo — opis i transkrypcja' : type === 'pdf' ? 'cały plik PDF (skan) — odczyt tekstu' : 'cały obraz — odczyt tekstu i opis', names: 'lista nazw własnych z Twojej zatwierdzonej wiedzy (marki, firmy, rozmówcy) — tylko dla poprawnej pisowni', retention: 'zgodnie z zasadami dostawcy; ALTER nie zapisuje kopii u dostawcy' };
+}
+
+/** Fonetyka kolońska (Kölner Phonetik) — klucz brzmienia słowa; „EYFEL” i „Eifel” mają ten sam. */
+export function colognePhonetic(word) {
+  const w = String(word).toUpperCase().replace(/Ä/g, 'A').replace(/Ö/g, 'O').replace(/Ü/g, 'U').replace(/ß/g, 'S').replace(/[^A-Z]/g, '');
+  let code = '';
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i]; const p = w[i - 1] || ''; const n = w[i + 1] || ''; let d = '';
+    if ('AEIJOUY'.includes(c)) d = '0'; else if (c === 'H') d = '';
+    else if (c === 'B') d = '1'; else if (c === 'P') d = n === 'H' ? '3' : '1';
+    else if (c === 'D' || c === 'T') d = 'CSZ'.includes(n) && n ? '8' : '2';
+    else if ('FVW'.includes(c)) d = '3'; else if ('GKQ'.includes(c)) d = '4';
+    else if (c === 'C') d = i === 0 ? ('AHKLOQRUX'.includes(n) && n ? '4' : '8') : ('SZ'.includes(p) && p ? '8' : ('AHKOQUX'.includes(n) && n ? '4' : '8'));
+    else if (c === 'X') d = 'CKQ'.includes(p) && p ? '8' : '48'; else if (c === 'L') d = '5';
+    else if (c === 'M' || c === 'N') d = '6'; else if (c === 'R') d = '7'; else if (c === 'S' || c === 'Z') d = '8';
+    code += d;
+  }
+  code = code.replace(/(.)\1+/g, '$1');
+  return code.charAt(0) + code.slice(1).replace(/0/g, '');
+}
+const lev = (a, b) => { const m = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { let prev = m[0]; m[0] = i; for (let j = 1; j <= b.length; j++) { const t = m[j]; m[j] = Math.min(m[j] + 1, m[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; } } return m[b.length]; };
+/** Poprawka pisowni nazw własnych w transkrypcji: to samo brzmienie + podobny zapis → pisownia ze słownika. Zwraca poprawki do pokazania. */
+export function fixSpelling(text, terms = []) {
+  const fixes = []; let out = String(text || '');
+  for (const term of terms.filter((t) => t.length >= 4 && !/\s/.test(t))) {
+    const key = colognePhonetic(term);
+    out = out.replace(/\b[\p{Lu}][\p{L}]{2,}\b/gu, (w) => {
+      if (w.toLowerCase() === term.toLowerCase() || colognePhonetic(w) !== key) return w;
+      if (lev(w.toLowerCase(), term.toLowerCase()) / Math.max(w.length, term.length) > 0.4) return w;
+      fixes.push({ from: w, to: term }); return term;
+    });
+  }
+  return { text: out, fixes: [...new Map(fixes.map((f) => [`${f.from}>${f.to}`, f])).values()] };
 }
 
 /** Segmenty z transkrypcji modelu: linie „[mm:ss] tekst” → pozycja czasowa. */

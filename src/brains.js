@@ -37,8 +37,9 @@ export const DEFAULT_BRAIN = {
   },
   default_mode: 'enhanced',
   models: {
-    economy: { provider: 'gemini', model: 'gemini-2.5-flash' },
-    advanced: { provider: 'gemini', model: 'gemini-2.5-pro' },
+    // 2026-12: gemini-2.5-* wycofane dla nowych kont, modele „pro” poza darmową pulą — przy zapisie klucza i tak wybieramy po sprawdzeniu
+    economy: { provider: 'gemini', model: 'gemini-3.5-flash' },
+    advanced: { provider: 'gemini', model: 'gemini-3.5-flash' },
     verify: { provider: 'anthropic', model: 'claude-sonnet-4-5' },
   },
 };

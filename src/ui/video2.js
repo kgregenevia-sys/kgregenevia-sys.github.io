@@ -5,6 +5,7 @@ import * as apihub from '../apihub.js';
 import * as video from '../video.js';
 import * as cardM from '../card.js';
 import { LANGS } from '../lang.js';
+import * as engine from '../engine.js';
 
 export function renderVideo(app) {
   return (m) => {
@@ -40,6 +41,14 @@ export function renderVideo(app) {
       h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Twoja postać mówi Twoim głosem. To animowany model (3D ze skanu lub portret) — nie fotorealistyczne wideo twarzy. Każdy kadr ma trwałe oznaczenie „Cyfrowa reprezentacja AI”. Nagrania zostają na telefonie (szyfrowane); udostępnienie komuś wymaga PIN-u.'),
       sec('1. Treść', h('textarea', { value: st.text, style: 'min-height:80px', placeholder: 'np. Cześć Lothar, przesyłam krótko podsumowanie oferty EYFEL…', oninput: (e) => { st.text = e.target.value; } })),
       sec('2. Język i głos', sel(Object.fromEntries(Object.entries(LANGS).map(([k, v]) => [k, `${v.flag} ${v.label}`])), st.lang, (v) => { st.lang = v; }),
+        engine.keyedProviders().length ? h('button', { 'data-translate': '', onclick: async (e) => {
+          if (!st.text.trim()) return toast('Najpierw wpisz treść.');
+          e.target.disabled = true; e.target.textContent = 'Tłumaczę…';
+          try { const r = await engine.translateTo(st.text, st.lang); st.original = st.text; st.text = r.text; toast(`Przetłumaczono na ${LANGS[st.lang]?.label} (${r.model}). Sprawdź treść przed nagraniem.`); }
+          catch (err) { toast(`Tłumaczenie nie powiodło się: ${err.message}`); }
+          app.renderTab();
+        } }, `Przetłumacz treść na wybrany język`) : h('div', { class: 'muted' }, 'Tłumaczenie treści wymaga klucza modelu (☰ → Silnik AI).'),
+        st.original ? h('div', { class: 'muted' }, `Oryginał: ${st.original.slice(0, 160)}`) : null,
         sel({ klon: `Mój głos (klon)${vs ? '' : ' — serwer głosu nieskonfigurowany'}`, napisy: 'Bez głosu — z napisami' }, st.voice, (v) => { st.voice = v; }),
         vs ? null : h('div', { class: 'muted' }, 'Klon głosu wymaga serwera głosu na osobnym komputerze (☰ → Mój głos). Bez niego nagranie powstanie bez dźwięku, z napisami.')),
       sec('3. Wygląd', h('div', { class: 'muted' }, 'Tło'), sel(Object.fromEntries(Object.entries(video.BACKGROUNDS).map(([k, v]) => [k, v.label])), st.background, (v) => { st.background = v; }),

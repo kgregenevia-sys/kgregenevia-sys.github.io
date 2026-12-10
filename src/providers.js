@@ -14,10 +14,23 @@ const baseOverride = {};
 export function setBaseUrl(provider, url) { baseOverride[provider] = url; }
 const base = (p) => baseOverride[p] || PROVIDERS[p].base;
 
+/**
+ * Rodzaj limitu przy 429 (Gemini podaje go w treści błędu):
+ * 'plan' = limit 0 w darmowej puli (model niedostępny na tym koncie), 'day' = dzienny limit wyczerpany (wraca po północy czasu pacyficznego),
+ * 'minute' = chwilowy limit minutowy.
+ */
+export function quotaKind(status, detail) {
+  if (status !== 429) return null;
+  const d = String(detail || '');
+  if (/limit:\s*0\b/.test(d)) return 'plan';
+  if (/PerDay|per day|requests_per_day/i.test(d)) return 'day';
+  return 'minute';
+}
 class ProviderError extends Error {
   constructor(provider, status, detail) {
     super(`${PROVIDERS[provider]?.label || provider}: ${status} ${String(detail).slice(0, 220)}`);
     this.provider = provider; this.status = status; this.retryable = status === 429 || status >= 500 || status === 0;
+    this.quota = quotaKind(status, detail);
   }
 }
 
@@ -141,6 +154,46 @@ export function pickModels(provider, ids) {
   if (provider === 'anthropic') return { economy: pref(/haiku/) || pref(/sonnet/), advanced: pref(/sonnet/) || pref(/opus/) };
   if (provider === 'local') return { economy: ids[0], advanced: ids[0] };
   return { economy: clean[0], advanced: clean[0] };
+}
+
+/** Dzień rozliczeniowy limitów darmowej puli Google (reset o północy czasu pacyficznego). */
+export const pacificDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(d);
+
+/**
+ * Gemini: nazwy z listy modeli nie gwarantują dostępu (np. gemini-2.5-pro → 404 „niedostępny dla nowych użytkowników”,
+ * modele „pro” → limit 0 w darmowej puli). Sprawdzamy kandydatów krótkim wywołaniem i wybieramy tylko działające.
+ * Zwraca: { economy, advanced, fallback:[działające], unavailable:[404/403], probes:[{model,status,ms}] }.
+ */
+export async function probeModels(provider, key, ids, { fetchImpl = (...a) => fetch(...a), max = 8, clock = () => Date.now(), slowMs = 10000 } = {}) {
+  if (provider !== 'gemini') return { ...pickModels(provider, ids), fallback: [], unavailable: [], probes: [] };
+  const clean = ids.filter((id) => /flash|pro/.test(id) && !/(embed|vision|tts|audio|image|realtime|transcribe|search|instruct|aqa|learnlm|gemma|live|robotics|computer|customtools|banana|lyria|omni)/i.test(id));
+  const ver = (id) => { const m = id.match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
+  const rank = (id) => (/latest/.test(id) ? 50 : 0) + (/preview|exp/.test(id) ? 30 : 0) - ver(id);
+  const pros = clean.filter((id) => /pro/.test(id)).sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+  const flash = clean.filter((id) => /flash(?!-lite)/.test(id)).sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  const lite = clean.filter((id) => /flash-lite/.test(id)).sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+  // równolegle (8 krótkich wywołań mieści się w limicie minutowym darmowej puli; zapis klucza nie trwa minuty)
+  const probes = await Promise.all([...flash, ...lite, ...pros].slice(0, max).map(async (model) => {
+    const t0 = clock(); let status = 0; let quota = null;
+    try {
+      const r = await fetchImpl(`${base('gemini')}/v1beta/models/${encodeURIComponent(model)}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Odpowiedz: ok' }] }], generationConfig: { maxOutputTokens: 16 } }) });
+      status = r.status;
+      if (status === 429) quota = quotaKind(429, await r.text().catch(() => ''));
+    } catch { status = 0; }
+    return { model, status, ms: clock() - t0, ...(quota ? { quota } : {}) };
+  }));
+  const ok = probes.filter((p) => p.status === 200);
+  const order = (a, b) => rank(a.model) - rank(b.model);
+  const okFlash = ok.filter((p) => /flash(?!-lite)/.test(p.model)).sort(order);
+  const fast = okFlash.filter((p) => p.ms < slowMs);
+  const economy = (fast[0] || [...okFlash].sort((a, b) => a.ms - b.ms)[0] || ok.find((p) => /lite/.test(p.model)) || ok[0])?.model || null;
+  const advanced = (ok.find((p) => /pro/.test(p.model)) || okFlash[0] || ok[0])?.model || null;
+  // modele chwilowo poza limitem (dziennym/minutowym) zostają w zapasie — wracają po resecie limitu
+  const later = probes.filter((p) => p.status === 429 && p.quota !== 'plan' && !/pro/.test(p.model)).sort(order).map((p) => p.model);
+  const fallback = [...new Set([economy, advanced, ...okFlash.map((p) => p.model), ...ok.map((p) => p.model), ...later].filter(Boolean))];
+  const unavailable = probes.filter((p) => [403, 404].includes(p.status) || p.quota === 'plan').map((p) => p.model);
+  const exhausted = Object.fromEntries(probes.filter((p) => p.quota === 'day').map((p) => [p.model, pacificDay()]));
+  return { economy, advanced, fallback, unavailable, exhausted, probes };
 }
 
 // Cennik szacunkowy w USD za 1 mln tokenów (wejście/wyjście). Edytowalny w ustawieniach.

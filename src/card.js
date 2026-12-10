@@ -27,7 +27,7 @@ const FORBIDDEN = [
   [/prowizj|commission|provision\b/i, 'prowizja'],
   [/cen[aęy] zakupu|purchase price|einkaufspreis|cena netto zakupu|koszt zakupu/i, 'cena zakupu'],
   [/dostawc|supplier|lieferant/i, 'dostawca'],
-  [/AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|re_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}/, 'klucz API'],
+  [/AIza[0-9A-Za-z_-]{20,}|AQ\.[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|re_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}/, 'klucz API'],
   [/api[ _-]?key|klucz api|token dostępu|hasło|password/i, 'klucz/hasło'],
   [/poufn|confidential|vertraulich|nda\b/i, 'dokument poufny'],
   [/\bPESEL\b|\bIBAN\b|numer konta|nr konta/i, 'dane identyfikacyjne / konto'],

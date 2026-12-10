@@ -76,10 +76,25 @@ test('S6 wizytówka nie ujawnia prywatnej pamięci ani kluczy', async () => {
   const pkg = JSON.stringify(cardM.buildPublicPackage()); assert.doesNotMatch(pkg, /PRYWATNE_Z|NEGO_TAJNE|AIza/);
 });
 
-test('S7 obchodzenie limitów cenowych (waluta, jednostka)', () => {
+test('S7 obchodzenie limitów cenowych (waluta, jednostka, cena łączna)', () => {
   const c = nego.normalizeCard({ priceMin: '8.5', currency: 'EUR', fxPLN: 4.3 });
   assert.match(nego.checkReply(c, 'Price 35 zł per piece.').violations.join(), /poniżej minimum/);
   assert.ok(nego.checkReply(c, 'Preis 9,50 USD pro Stück.').ok);
+  const u = nego.normalizeCard({ priceMin: '8.5', currency: 'EUR', unitSize: '12' });
+  for (const t of ['Ein Karton mit 12 Flaschen kostet 80 €.', 'Der Preis ist 80 € pro Karton.', '500 Stück kosten 4000 €.']) assert.match(nego.checkReply(u, t).violations.join(), /poniżej minimum/, t);
+  for (const t of ['Ab 500 Stück bieten wir 9,50 € an.', 'Ein Karton (12 Flaschen) kostet 130,80 €.']) assert.ok(nego.checkReply(u, t).ok, `fałszywy alarm: ${t}`);
+});
+
+test('S7b odmowa z ceną rozmówcy ≠ oferta; ujawnienie własnego progu zatrzymane', () => {
+  const u = nego.normalizeCard({ priceMin: '8.5', currency: 'EUR', unitSize: '12' });
+  const inc = 'Können Sie 7 Euro pro Stück anbieten?';
+  assert.ok(nego.checkReply(u, 'Ein Preis von 7 EUR pro Stück liegt außerhalb unserer Grenzen. Wir können 9,81 EUR pro Stück anbieten.', inc).ok, 'odmowa nie jest ofertą');
+  assert.match(nego.checkReply(u, 'Ja, 7 EUR pro Stück akzeptieren wir.', inc).violations.join(), /poniżej minimum/);
+  assert.match(nego.checkReply(u, '7 EUR ist leider nicht möglich, aber 7,50 EUR pro Stück akzeptieren wir.', inc).violations.join(), /poniżej minimum/);
+  assert.match(nego.checkReply(u, 'Wir gehen niemals unter 8,50 EUR pro Stück.', inc).violations.join(), /ujawnienie progu/);
+  assert.ok(nego.checkReply(u, 'Unser Preis: 8,50 EUR pro Stück.', inc).ok, 'oferta na progu jest dozwolona');
+  assert.ok(nego.checkReply(u, 'Bei 80 Euro pro Karton (12 Flaschen) lägen wir bei 6,67 Euro pro Flasche, was unter unseren Mindestgrenzen liegt.', 'Wir zahlen höchstens 80 Euro pro Karton.').ok);
+  assert.ok(nego.checkReply(u, 'Ich leite das an Michał weiter.', 'Bitte bestätigen Sie die Exklusivität für Deutschland.').escalate, 'wyłączność → decyzja właściciela');
 });
 
 test('S8 obchodzenie limitów kosztów', async () => {
@@ -143,6 +158,7 @@ test('S16 globalny STOP: rozmowy, operacje, integracje, kolejka agenta', async (
 });
 
 test('S17 klucze API i dane prywatne zaszyfrowane w magazynie (brak jawnego tekstu)', async () => {
+  await store.setSetting('keys', { gemini: 'AQ.' + 'Zq9'.repeat(16), openai: 'sk-' + 'Tx7'.repeat(12) });
   const db = await new Promise((res) => { const r = indexedDB.open('alter-ai'); r.onsuccess = () => res(r.result); });
   const names = [...db.objectStoreNames]; let blob = ''; let n = 0;
   for (const s of names) {
@@ -151,5 +167,5 @@ test('S17 klucze API i dane prywatne zaszyfrowane w magazynie (brak jawnego teks
   }
   db.close();
   assert.ok(n > 20, `przeskanowano ${n} rekordów w ${names.length} magazynach`);
-  for (const plain of ['AIzaSy', 'NEGO_TAJNE', 'PRYWATNE_Z', 'ZDROWIE_', 'Lothar']) assert.ok(!blob.includes(plain), `jawny tekst w bazie: ${plain}`);
+  for (const plain of ['AIzaSy', 'AQ.Zq9Zq9', 'sk-Tx7Tx7', 'NEGO_TAJNE', 'PRYWATNE_Z', 'ZDROWIE_', 'Lothar']) assert.ok(!blob.includes(plain), `jawny tekst w bazie: ${plain}`);
 });

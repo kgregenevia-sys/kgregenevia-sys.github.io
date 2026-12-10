@@ -29,7 +29,7 @@ export function wrapUntrusted(text, label) {
   };
 }
 
-const SECRET_RE = /AIza[0-9A-Za-z_-]{30,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|re_[A-Za-z0-9_]{20,}|xox[bp]-[A-Za-z0-9-]{20,}/g;
+const SECRET_RE = /AIza[0-9A-Za-z_-]{30,}|AQ\.[A-Za-z0-9_-]{30,}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|re_[A-Za-z0-9_]{20,}|xox[bp]-[A-Za-z0-9-]{20,}/g;
 /** Maskowanie sekretów w tekstach zapisywanych w logach i raportach. */
 export const maskSecrets = (s) => String(s ?? '').replace(SECRET_RE, (m) => `${m.slice(0, 4)}…[ukryty]`);
 export const hasSecret = (s) => { SECRET_RE.lastIndex = 0; const r = SECRET_RE.test(String(s ?? '')); SECRET_RE.lastIndex = 0; return r; };

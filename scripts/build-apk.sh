@@ -76,7 +76,7 @@ ok "funkcje rc.3 obecne w APK (laboratorium, fabryka, koszty, nauka, centrum roz
 
 # 8. Brak sekretów i prywatnych materiałów
 PW=$(sed -n 's/^storePassword=//p' "$ALTER_KEYSTORE_PROPS")
-if grep -rIaE 'AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}|ghp_[A-Za-z0-9]{30,}|BEGIN (RSA |EC )?PRIVATE KEY|testtoken123' "$X" > "$LOG/secrets.txt"; then head "$LOG/secrets.txt"; fail "w APK znaleziono wzorzec sekretu"; fi
+if grep -rIaE 'AIza[0-9A-Za-z_-]{35}|AQ\.[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9]{32,}|ghp_[A-Za-z0-9]{30,}|BEGIN (RSA |EC )?PRIVATE KEY|testtoken123' "$X" > "$LOG/secrets.txt"; then head "$LOG/secrets.txt"; fail "w APK znaleziono wzorzec sekretu"; fi
 [ -n "$PW" ] && grep -rqaF "$PW" "$X" && fail "hasło keystore w APK"
 PRIV=$(find "$X" -type f \( -iname '*.wav' -o -iname '*.webm' -o -iname '*.mp4' -o -iname '*.y4m' -o -iname '*michal*' -o -iname '*portret*' -o -iname '*.keystore' -o -iname '*.jks' -o -iname 'keystore.properties' \) | sed "s|$X/||")
 [ -z "$PRIV" ] || fail "prywatne pliki w APK: $PRIV"

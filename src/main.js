@@ -15,7 +15,7 @@ import { Face3DAvatar } from './face3d.js';
 import * as scanner from './scanner.js';
 import { toPixels } from './facegeo.js';
 import { MODES, LOCKED_CORE, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
-import { PROVIDERS, listModels, pickModels } from './providers.js';
+import { PROVIDERS, listModels, probeModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -645,17 +645,20 @@ function renderModels() {
         status.textContent = 'Sprawdzam klucz i pobieram listę modeli…';
         try {
           const list = await listModels(p, k);
-          const pick = pickModels(p, list);
+          if (p === 'gemini') status.textContent = `Klucz przyjęty (${list.length} modeli na liście). Sprawdzam, które naprawdę odpowiadają…`;
+          const pick = await probeModels(p, k, list);
+          if (p === 'gemini' && !pick.economy) throw new Error(`żaden model nie odpowiedział (${pick.probes.map((x) => `${x.model}: ${x.status || 'brak połączenia'}`).join(', ')})`);
           const c = engine.modelsCfg();
           await store.setSetting('keys', { ...engine.keys(), [p]: k });
-          await store.setSetting('models', { ...c, [p]: { list, economy: pick.economy, advanced: pick.advanced } });
-          await store.logEvent('integration.connected', { provider: p, models: list.length });
-          toast(`${info.label}: działa (${list.length} modeli).`);
+          await store.setSetting('models', { ...c, [p]: { list, economy: pick.economy, advanced: pick.advanced, fallback: pick.fallback, unavailable: pick.unavailable, exhausted: pick.exhausted, probes: pick.probes, checked_at: new Date().toISOString() } });
+          await store.logEvent('integration.connected', { provider: p, models: list.length, working: pick.fallback.length });
+          toast(pick.probes.length ? `${info.label}: działa ${pick.fallback.length} z ${pick.probes.length} sprawdzonych modeli.` : `${info.label}: działa (${list.length} modeli).`);
           renderTab();
         } catch (e) { status.textContent = `Błąd: ${e.message}`; status.style.color = 'var(--red)'; }
       } }, 'Zapisz i sprawdź')),
       status,
       cfg[p]?.list?.length ? h('div', { class: 'row', style: 'margin-top:8px' }, h('div', {}, h('div', { class: 'muted' }, 'ekonomiczny'), selE), h('div', {}, h('div', { class: 'muted' }, 'zaawansowany'), selA)) : null,
+      cfg[p]?.probes?.length ? h('div', { class: 'muted', 'data-probes': p, style: 'margin-top:6px' }, `Sprawdzone ${String(cfg[p].checked_at || '').slice(0, 16).replace('T', ' ')}: ` + cfg[p].probes.map((x) => `${x.model} ${x.status === 200 ? `✓ ${(x.ms / 1000).toFixed(1)} s` : x.status === 404 ? '✗ wycofany / niedostępny dla konta' : x.status === 429 ? (x.quota === 'day' ? '⚠ dzienny limit darmowej puli wyczerpany (wraca po północy czasu USA)' : x.quota === 'minute' ? '⚠ chwilowy limit minutowy' : '✗ poza darmową pulą (limit 0)') : x.status === 503 ? '⚠ przeciążony' : `✗ ${x.status || 'brak połączenia'}`}`).join(' · ') + '. Przy błędzie ALTER sam przechodzi na kolejny działający model tego dostawcy.') : null,
       keys[p] ? h('button', { class: 'ghost', style: 'margin-top:8px', onclick: async () => { const k2 = { ...engine.keys() }; delete k2[p]; await store.setSetting('keys', k2); await store.logEvent('integration.disconnected', { provider: p }); renderTab(); } }, 'Odłącz') : null));
   }
   const routing = cfg.routing || {};
@@ -1510,10 +1513,10 @@ function renderGuardian(m) {
     sec('🧪 Samokontrola', h('button', { onclick: async () => {
       const res = [];
       const ls = Object.keys(localStorage || {}).join(' ');
-      res.push(['Brak kluczy w localStorage', !/AIza|sk-|key/i.test(ls)]);
+      res.push(['Brak kluczy w localStorage', !/AIza|AQ\.[A-Za-z0-9_-]{20}|sk-|key/i.test(ls)]);
       const raw = await new Promise((ok) => { const r = indexedDB.open('alter-ai'); r.onsuccess = () => { const t = r.result.transaction('settings').objectStore('settings').getAll(); t.onsuccess = () => ok(t.result); }; });
       res.push(['Ustawienia (w tym klucze) zaszyfrowane w bazie', raw.every((x) => x.enc && !('value' in x))]);
-      res.push(['Dziennik zdarzeń bez kluczy', !store.all('events').some((e) => /AIza[0-9A-Za-z_-]{30}|sk-[A-Za-z0-9]{20}/.test(JSON.stringify(e.detail || {})))]);
+      res.push(['Dziennik zdarzeń bez kluczy', !store.all('events').some((e) => /AIza[0-9A-Za-z_-]{30}|AQ\.[A-Za-z0-9_-]{30}|sk-[A-Za-z0-9]{20}/.test(JSON.stringify(e.detail || {})))]);
       res.push(['Wyłącznik działa', typeof p.killSwitch === 'boolean' || p.killSwitch === undefined]);
       check.replaceChildren(res.map(([n, ok]) => h('div', {}, `${ok ? '✓' : '✗'} ${n}`)));
     } }, 'Sprawdź zabezpieczenia'), check),
