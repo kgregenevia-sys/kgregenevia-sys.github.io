@@ -12,6 +12,7 @@ SDK=${ANDROID_HOME:-/opt/android-sdk}; BT=$(ls -d "$SDK"/build-tools/* | sort -V
 EXPECTED_CERT=${ALTER_CERT_SHA256:-ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc}
 fail() { echo "BŁĄD KOMPILACJI: $*" >&2; exit 1; }
 ok() { echo "OK  $*"; }
+trap 'echo "BŁĄD KOMPILACJI: polecenie w linii $LINENO zakończone kodem $?" >&2' ERR
 
 # 1. Środowisko — przyczyna identycznego SHA w rc.2: cap sync uruchomiony starszym Node bez sprawdzenia kodu wyjścia.
 NODE_MAJOR=$(node -p 'process.versions.node.split(".")[0]')
@@ -61,7 +62,7 @@ X=$(mktemp -d); unzip -q "$APK" -d "$X"
 CERT=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
 [ "$CERT" = "$EXPECTED_CERT" ] || fail "certyfikat podpisu $CERT ≠ oczekiwany"
 ok "podpis: certyfikat SHA-256 $CERT (ten sam co poprzednie wydania → aktualizacja bez odinstalowania)"
-BADGE=$("$BT/aapt2" dump badging "$APK" | head -1)
+BADGE_ALL=$("$BT/aapt2" dump badging "$APK"); BADGE=${BADGE_ALL%%$'\n'*}
 echo "$BADGE" | grep -q "versionCode='$VCODE'" && echo "$BADGE" | grep -q "versionName='$VERSION'" || fail "manifest APK: $BADGE"
 ok "manifest APK: versionCode $VCODE, versionName $VERSION"
 node -e 'const b=require(process.argv[1]); if(b.version!==process.argv[2]||b.commit!==process.argv[3]) process.exit(1)' "$X/assets/public/build-info.json" "$VERSION" "$COMMIT" || fail "build-info w APK nie odpowiada kompilacji"
