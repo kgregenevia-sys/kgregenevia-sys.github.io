@@ -9,6 +9,8 @@ import * as cc from '../convcenter.js';
 import * as nego from '../negotiator.js';
 import * as cardM from '../card.js';
 import { LANGS } from '../lang.js';
+import { prepBrief } from '../prep.js';
+import { authorizeAttachment } from '../leak.js';
 
 const LANG_OPTS = ['pl', 'en', 'de', 'fr', 'es', 'it', 'cs', 'uk', 'ru', 'tr', 'ar', 'zh'];
 const langName = (c) => LANGS[c]?.label || c;
@@ -114,12 +116,19 @@ export function renderConversations(app) {
       return h('div', { class: `card conv risk-${riskCls[o.risk.level]}`, 'data-conv': o.id },
         h('div', { class: 'row', style: 'align-items:center' }, h('b', { class: 'grow' }, `${o.partner} · ${langName(o.lang)}`), h('span', { class: `badge risk-b-${riskCls[o.risk.level]}` }, `ryzyko: ${o.risk.level}`)),
         h('div', { class: 'muted' }, `Reprezentacja: ${o.rep}`), h('div', { class: 'muted' }, `Cel: ${o.goal}`), h('div', { class: 'muted' }, `Etap: ${o.stage}`),
-        o.last ? h('div', { class: 'conv-last' }, `${o.last.role === 'user' ? 'Rozmówca' : o.last.role === 'note' ? 'Notatka dla Ciebie' : 'ALTER'}: ${String(o.last.content).slice(0, 240)}`) : h('div', { class: 'muted' }, 'Brak wiadomości.'),
+        o.last ? h('div', { class: `conv-last${o.last.blocked ? ' blocked' : ''}` }, o.last.blocked ? `⛔ ZATRZYMANE — nie wysyłaj (${(o.last.violations || ['naruszenie karty']).join('; ')})\n${String(o.last.content).slice(0, 200)}` : `${o.last.role === 'user' ? 'Rozmówca' : o.last.role === 'note' ? 'Notatka dla Ciebie' : 'ALTER'}: ${String(o.last.content).slice(0, 240)}`) : h('div', { class: 'muted' }, 'Brak wiadomości.'),
         o.lastGuest ? h('div', { class: 'muted' }, o.translation ? `Tłumaczenie: ${o.translation}` : h('button', { class: 'shrink', onclick: async (e) => { e.target.disabled = true; try { const t = await engine.translatePl(o.lastGuest.content); await store.put('sessions', { ...store.get('sessions', o.lastGuest.id), translation_pl: t }); app.renderTab(); } catch (err) { toast(err.code === 'NO_KEYS' ? 'Tłumaczenie wymaga klucza modelu.' : err.message); e.target.disabled = false; } } }, 'Przetłumacz na polski')) : null,
         h('div', { class: 'muted' }, `Ustalenia: ${o.agreements.length ? o.agreements.map((a) => `${a.kind} ${a.value}`).join(' · ') : 'brak'}`),
         o.risk.reasons.length ? h('div', { class: 'muted' }, `Ryzyko — powody: ${o.risk.reasons.join('; ')}`) : null,
         o.pending.length ? h('div', { class: 'muted', style: 'color:#e08a50' }, `Czeka na Ciebie: ${o.pending.join('; ')}`) : null,
         h('div', { class: 'muted' }, `Następny krok: ${o.next}`),
+        h('details', { class: 'conv-prep' }, h('summary', {}, '🎯 Przygotuj mnie do rozmowy'), (() => { const b = prepBrief(o.id); const L = (t, xs, f = (x) => x) => h('div', { style: 'margin-top:4px' }, h('b', {}, t), xs.length ? xs.map((x) => h('div', { class: 'muted' }, `• ${f(x)}`)) : h('div', { class: 'muted' }, '• brak danych'));
+          return h('div', {}, L('Co wiadomo o rozmówcy', b.known, (x) => `${x.text} (źródło: ${x.source})`), L('Historia kontaktu', [`rozmowy: ${b.history.conversations}, wiadomości: ${b.history.messages}${b.history.first ? `, od ${fmtDate(b.history.first)}` : ''}`, ...b.history.recent]),
+            L('Cel spotkania', [`${b.goal} → oczekiwany rezultat: ${b.expected}`]), L('Możliwe pytania', b.questions), L('Ryzyka', b.risks), L('Argumenty', b.arguments, (x) => `${x.text} (${x.source})`), L('Alternatywy', b.alternatives)); })()),
+        i ? app.controlCardEditor(i) : null,
+        (() => { const mats = store.all('materials'); if (!mats.length) return null; const sel = h('select', {}, h('option', { value: '' }, 'Załącz dokument…'), mats.map((x) => h('option', { value: x.id }, x.name))); const res = h('div', { class: 'muted' });
+          sel.onchange = () => { const mt = store.get('materials', sel.value); if (!mt) return; const a = authorizeAttachment(nego.normalizeCard(i?.control || {}), { name: mt.name, classification: mt.classification || 'poufny' }); res.textContent = a.ok ? `✓ Dozwolony: ${mt.name}` : `✗ Zablokowany: ${a.why}`; };
+          return h('div', { style: 'margin-top:6px' }, sel, res); })(),
         h('div', { class: 'row', style: 'flex-wrap:wrap;margin-top:6px' },
           o.status === 'zakończona' ? null : h('button', { onclick: async () => { await inst.takeOver(o.id, !o.takenOver); app.renderTab(); } }, o.takenOver ? 'Oddaj ALTER' : 'Przejmij'),
           o.status === 'zakończona' ? null : h('button', { onclick: async () => { if (o.status === 'aktywna') await inst.stop(o.id); else await inst.resume(o.id); app.renderTab(); } }, o.status === 'aktywna' ? 'Wstrzymaj' : 'Wznów'),

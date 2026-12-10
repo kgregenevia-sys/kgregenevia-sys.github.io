@@ -38,6 +38,7 @@ import { dashboard } from './home.js';
 import * as brain2 from './ui/brain2.js';
 import * as learn2 from './ui/learn2.js';
 import * as agents2 from './ui/agents2.js';
+import * as costsUi from './ui/costs.js';
 import * as ops from './ops.js';
 
 const APP_VERSION = core.APP_VERSION;
@@ -156,6 +157,7 @@ const DRAWER = [
     ['memory', '❖', 'Moja pamięć', 'Osiem obszarów pamięci: z datą, źródłem, pewnością, edycją, usuwaniem i eksportem.'],
     ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, podsumowanie nauki z rozmowy, Akademia języków.'],
     ['style', '◑', 'Lustro osobowości', 'Twój styl myślenia, komunikacji, negocjacji i decyzji — z uzasadnieniem i źródłem.'],
+    ['costs', '💰', 'Centrum kosztów', 'Limity globalny, dzienny, miesięczny, na rozmowę; historia wywołań; faktury; blokada dostawców; dostęp do narzędzi.'],
     ['brain', '⚙', 'Silnik AI i modele', 'Instrukcje, wersje mózgu, modele AI, routing, koszty i limity.'],
   ]],
   ['MOJE REPREZENTACJE', [
@@ -223,9 +225,9 @@ function renderTab() {
   (SCREENS[ui.tab] || renderTalk)(m);
 }
 const SCREENS = {};
-const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t) };
+const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
+function registerScreens() { Object.assign(SCREENS, { costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
 }
 
 // ---------- ROZMOWA ----------
@@ -1307,7 +1309,7 @@ function renderInstances(m) {
     list.map((x) => instanceCard(x, pkg)));
 }
 function instanceCard(x, pkg) {
-  const log = h('div', { style: 'max-height:300px;overflow:auto' }, inst.messages(x.id).map((mm) => bubble(mm.role === 'user' ? 'user' : 'assistant', mm.content)));
+  const log = h('div', { style: 'max-height:300px;overflow:auto' }, inst.messages(x.id).map((mm) => bubble(mm.role === 'user' ? 'user' : 'assistant', mm.blocked ? `⛔ ZATRZYMANE — nie wysyłaj (${(mm.violations || ['naruszenie karty']).join('; ')})\n\n${mm.content}` : mm.content)));
   const inp = h('textarea', { placeholder: `Wiadomość od rozmówcy (${LANGS[x.lang]?.label || x.lang})…`, style: 'min-height:60px' });
   const out = h('div');
   const sendIt = async (e) => {
@@ -1643,5 +1645,11 @@ function controlCardEditor(x) {
     h('div', { class: 'row' }, lab('Cena min.', field('priceMin', 'np. 9.50')), lab('Cena maks.', field('priceMax', '')), lab('Waluta', field('currency', 'EUR'))),
     lab('Poufne (nigdy nie ujawniać)', field('confidential', '', 'area')), lab('Co rozmówca może dostać', field('shareable', 'np. katalog, cennik hurtowy', 'area')),
     lab('Warunki eskalacji (słowa)', field('escalate', '', 'area')), lab('Kiedy przekazać rozmowę mnie', field('handover', '')),
+    lab('Strategia negocjacyjna', field('strategy', 'np. najpierw potrzeby i decydent, cena dopiero po prezentacji', 'area')), lab('Warunki rozpoczęcia negocjacji', field('startConditions', 'np. tylko z osobą decyzyjną, po otrzymaniu zapytania na piśmie')),
+    lab('Warunki płatności', field('paymentTerms', 'np. przedpłata 30%, reszta 14 dni')), lab('Moment wymagający mojego zatwierdzenia', field('approvalPoint', '')),
+    lab('Warunki zakończenia rozmowy', field('endConditions', 'np. cena poniżej minimum, brak decydenta')), lab('Moje alternatywy (nie ujawniane)', field('alternatives', 'np. drugi kupujący w Austrii')),
+    lab('🔒 Wartości poufne — NIGDY nie trafiają do modelu (jedna w linii: nazwa = wartość)', (f.secrets = h('textarea', { placeholder: 'cena zakupu = 5.20 EUR/szt\nmarża = 40%\ndostawca = nazwa', style: 'min-height:60px' }, c.secrets.map((x) => `${x.label} = ${x.value}`).join('\n')))),
+    h('div', { class: 'row' }, lab('Kurs EUR→PLN', field('fxPLN', '4.3')), lab('Kurs EUR→USD', field('fxUSD', '1.08')), lab('Jednostki', field('unitSize', 'paleta=600, karton=12'))),
+    lab('Dozwolone załączniki (nazwy, po przecinku)', field('allowedDocs', 'np. katalog, cennik hurtowy')),
     h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: async () => { const out = {}; for (const [k, el] of Object.entries(f)) out[k] = el.value; await inst.setControl(x.id, nego.normalizeCard(out)); toast('Karta zapisana.'); renderTab(); } }, 'Zapisz kartę'));
 }

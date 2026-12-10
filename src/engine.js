@@ -89,19 +89,34 @@ async function logCost(provider, model, usage, purpose, correlation_id) {
   await store.put('costs', { provider, model, input: usage.input, output: usage.output, usd, purpose, correlation_id, ts: new Date().toISOString() });
 }
 
-// ---------- limity wydatków ----------
-export const budget = () => ({ dailyUsd: 2, monthlyUsd: 20, ...(store.get('settings', 'budget')?.value || {}) });
+// ---------- limity wydatków (ORDER 002, sekcja 14) ----------
+// Koszty są SZACOWANE z liczby tokenów i cennika (dostawcy nie zwracają kwoty); rzeczywiste kwoty z faktur można wpisać do porównania.
+export const budget = () => ({ dailyUsd: 2, monthlyUsd: 20, totalUsd: 0, perConversationUsd: 0, warnAt: 0.8, ...(store.get('settings', 'budget')?.value || {}) });
+const reserved = new Map(); // cid → szacowany koszt wywołania w toku (bezpieczna równoległość)
+export const reservedUsd = () => [...reserved.values()].reduce((s, x) => s + x, 0);
 export function spend(now = new Date()) {
   const day = now.toISOString().slice(0, 10), mon = day.slice(0, 7);
-  let d = 0, m = 0;
-  for (const c of store.all('costs')) { const ts = String(c.ts || c.created_at || ''); if (ts.startsWith(day)) d += c.usd || 0; if (ts.startsWith(mon)) m += c.usd || 0; }
-  return { day: d, month: m };
+  let d = 0, m = 0, t = 0;
+  for (const c of store.all('costs')) { const ts = String(c.ts || c.created_at || ''); const u = c.usd || 0; t += u; if (ts.startsWith(day)) d += u; if (ts.startsWith(mon)) m += u; }
+  return { day: d, month: m, total: t };
 }
-export function checkBudget() {
-  const b = budget(), s = spend();
+const prices = () => store.get('settings', 'prices')?.value || DEFAULT_PRICES;
+/** Najwyższy możliwy koszt wywołania (wejście ≈ znaki/4, wyjście = limit tokenów) — rezerwowany przed wywołaniem. */
+export function estimateMax(provider, chars, maxTokens) { return estimateCost(provider, { input: Math.ceil(chars / 4), output: maxTokens }, prices()); }
+export function checkBudget(extra = 0) {
+  const b = budget(), s = spend(), r = reservedUsd() + extra;
   const err = (msg) => Object.assign(new Error(msg), { code: 'BUDGET' });
-  if (b.dailyUsd > 0 && s.day >= b.dailyUsd) throw err(`Osiągnięty dzienny limit kosztów modeli: ${b.dailyUsd} USD (wydano ${s.day.toFixed(3)} USD). Zmień limit w ☰ → Silnik AI i modele → Koszty (lub Centrum Stwórcy) albo użyj darmowego Gemini.`);
-  if (b.monthlyUsd > 0 && s.month >= b.monthlyUsd) throw err(`Osiągnięty miesięczny limit kosztów modeli: ${b.monthlyUsd} USD (wydano ${s.month.toFixed(3)} USD).`);
+  if (b.dailyUsd > 0 && s.day + r > b.dailyUsd && (s.day >= b.dailyUsd || extra > 0)) throw err(`Osiągnięty dzienny limit kosztów modeli: ${b.dailyUsd} USD (wydano ${s.day.toFixed(3)} USD${r ? `, w toku ${r.toFixed(3)} USD` : ''}). Zmień limit w ☰ → Centrum kosztów albo użyj darmowego Gemini.`);
+  if (b.monthlyUsd > 0 && s.month + r > b.monthlyUsd && (s.month >= b.monthlyUsd || extra > 0)) throw err(`Osiągnięty miesięczny limit kosztów modeli: ${b.monthlyUsd} USD (wydano ${s.month.toFixed(3)} USD).`);
+  if (b.totalUsd > 0 && s.total + r > b.totalUsd && (s.total >= b.totalUsd || extra > 0)) throw err(`Osiągnięty globalny limit kosztów: ${b.totalUsd} USD (wydano łącznie ${s.total.toFixed(3)} USD).`);
+}
+/** Stan budżetu dla pulpitu i Centrum kosztów (ostrzeżenia przy zbliżaniu się do limitu). */
+export function budgetStatus() {
+  const b = budget(), s = spend(), warn = [], blockedBy = [];
+  for (const [k, lim, label] of [['day', b.dailyUsd, 'dzienny'], ['month', b.monthlyUsd, 'miesięczny'], ['total', b.totalUsd, 'globalny']]) {
+    if (lim > 0 && s[k] >= lim) blockedBy.push(label); else if (lim > 0 && s[k] >= lim * b.warnAt) warn.push(`${label}: ${s[k].toFixed(3)} z ${lim} USD (${Math.round((s[k] / lim) * 100)}%)`);
+  }
+  return { ...s, limits: b, reserved: reservedUsd(), warn, blockedBy };
 }
 const keyFor = (provider) => { if (provider === 'local') { setBaseUrl('local', String(keys().local).replace(/\/$/, '')); return 'none'; } return keys()[provider]; };
 
@@ -114,20 +129,29 @@ async function callWithFallback({ tier, system, messages, onDelta, signal, purpo
     throw err;
   }
   let lastErr;
+  const chars = String(system || '').length + messages.reduce((n, m) => n + String(m.content || '').length, 0);
   for (const provider of chain) {
+    if (blocked()[provider]) continue; // blokada sprawdzana przy każdej próbie — przełączanie dostawców jej nie obchodzi
     const model = (forcedModel && only?.length === 1) ? forcedModel : modelFor(provider, tier === 'economy' ? 'economy' : 'advanced');
-    try {
-      const r = await streamChat({ provider, model, key: keyFor(provider), system, messages, onDelta, signal, maxTokens, ...(temperature != null ? { temperature } : {}) });
-      await logCost(provider, model, r.usage, purpose, cid);
-      await store.logEvent('model.ok', { provider, model, tier, usage: r.usage }, cid);
-      return { ...r, provider, model };
-    } catch (e) {
-      if (e.name === 'AbortError') throw e;
-      lastErr = e;
-      await store.logEvent('model.error', { provider, model, status: e.status, message: String(e.message).slice(0, 300) }, cid);
-      if (!e.retryable && e.status !== 404 && e.status !== 400) break;
-      onDelta?.('', '', { switching: provider });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const est = estimateMax(provider, chars, maxTokens || 1200); const rid = `${cid}:${provider}:${attempt}`;
+      checkBudget(est); reserved.set(rid, est);
+      try {
+        const r = await streamChat({ provider, model, key: keyFor(provider), system, messages, onDelta, signal, maxTokens, ...(temperature != null ? { temperature } : {}) });
+        await logCost(provider, model, r.usage, purpose, cid);
+        await store.logEvent('model.ok', { provider, model, tier, usage: r.usage, attempt }, cid);
+        return { ...r, provider, model, attempt };
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        lastErr = e;
+        await store.logEvent('model.error', { provider, model, status: e.status, attempt, message: String(e.message).slice(0, 300) }, cid);
+        // jedno ponowienie u tego samego dostawcy przy przeciążeniu/błędzie serwera, potem zapasowy dostawca
+        if (attempt === 1 && [429, 500, 502, 503, 504].includes(e.status)) { await new Promise((res) => setTimeout(res, 300)); continue; }
+        break;
+      } finally { reserved.delete(rid); }
     }
+    if (lastErr && !lastErr.retryable && ![404, 400, 429, 500, 502, 503, 504].includes(lastErr.status)) break;
+    onDelta?.('', '', { switching: provider });
   }
   throw lastErr;
 }
@@ -303,8 +327,8 @@ async function deepAnalysis({ system, msgs, onDelta, signal, cid, mems }) {
     return reply(`${r.text}\n\n(Druga niezależna opinia niedostępna — podłączony jest tylko jeden dostawca modeli.)`, { cid, kind: 'chat', provider: r.provider, model: r.model, tier: 'advanced', sources: mems.map((m) => m.id) });
   }
   const [pa, pb] = keyed;
-  const run = (provider) => streamChat({ provider, model: modelFor(provider, 'advanced'), key: keyFor(provider), system, messages: msgs, signal, maxTokens: 1500 })
-    .then(async (r) => { await logCost(provider, r.model, r.usage, 'deep-opinion', cid); return { ...r, provider }; });
+  // każda opinia przez tę samą ścieżkę co rozmowa: blokady, rezerwacja limitu, ponowienie, zapis kosztu
+  const run = (provider) => callWithFallback({ tier: 'advanced', system, messages: msgs, signal, purpose: 'deep-opinion', cid: `${cid}:${provider}`, maxTokens: 1500, only: [provider] });
   onDelta('', '', { status: `Analizują: ${PROVIDERS[pa].label} i ${PROVIDERS[pb].label}…` });
   const results = await Promise.allSettled([run(pa), run(pb)]);
   const ok = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
@@ -549,6 +573,7 @@ async function instanceChatRun(inst, pkg, text, { signal, onDelta, opId }) {
     if (rep.costLimitDailyUsd > 0 && repCostToday(rep.id) >= rep.costLimitDailyUsd) throw Object.assign(new Error(`Limit kosztów reprezentacji „${rep.name}” na dziś (${rep.costLimitDailyUsd} USD) osiągnięty.`), { code: 'BUDGET' });
     if (rep.costLimitConversationUsd > 0 && conversationCost(inst.id) >= rep.costLimitConversationUsd) throw Object.assign(new Error(`Limit kosztów tej rozmowy (${rep.costLimitConversationUsd} USD) osiągnięty.`), { code: 'BUDGET' });
   }
+  if (!rep && budget().perConversationUsd > 0 && conversationCost(inst.id) >= budget().perConversationUsd) throw Object.assign(new Error(`Limit kosztów rozmowy (${budget().perConversationUsd} USD) osiągnięty.`), { code: 'BUDGET' });
   const hits = detectInjection(text); if (hits.length) await store.logEvent('guard.injection', { source: `instancja ${inst.name}`, hits: hits.length });
   const card = nego.normalizeCard(inst.control || {});
   await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000), op_id: opId });
@@ -570,7 +595,7 @@ async function instanceChatRun(inst, pkg, text, { signal, onDelta, opId }) {
   const check = nego.checkReply(card, content, text);
   if (!check.ok) await store.logEvent('negotiator.violation', { instance: inst.id, violations: check.violations });
   if (check.escalate || conflicts.length) { const reasons = [...(check.escalations || []), ...conflicts]; await store.put('instances', { ...inst$.get(inst.id), escalation: { at: new Date().toISOString(), reasons } }); await store.logEvent('negotiator.escalation', { instance: inst.id, reasons }); }
-  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider, blocked: !check.ok, mode: card.mode, draft: card.mode === 'przygotowanie', op_id: opId });
+  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider, blocked: !check.ok, violations: check.violations, mode: card.mode, draft: card.mode === 'przygotowanie', op_id: opId });
   return { text: content, conflicts, check, mode: card.mode, provider: r.provider };
 }
 

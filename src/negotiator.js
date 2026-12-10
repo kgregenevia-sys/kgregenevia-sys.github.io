@@ -3,6 +3,8 @@
 // czy nie przekroczył granic (cena, zakazane tematy, zobowiązania) i czy nie zaszedł warunek eskalacji.
 // Zakaz: rozszerzania uprawnień, wprowadzania rozmówcy w błąd i składania nieautoryzowanych zobowiązań.
 
+import { leakCheck } from './leak.js';
+
 export const MODES = {
   obserwator: { label: 'Obserwator', desc: 'ALTER tylko analizuje wiadomości rozmówcy i opisuje Ci je po polsku. Nic nie pisze do rozmówcy.' },
   doradca: { label: 'Doradca', desc: 'ALTER podpowiada Ci po polsku, co odpowiedzieć i na co uważać. Odpowiadasz sam.' },
@@ -15,8 +17,13 @@ export const DEFAULT_CARD = {
   partner: '', goal: '', expected: '', priority: 'średni', style: 'rzeczowy', firmness: 5, initiative: 5,
   concessions: '', forbidden: '', priceMin: '', priceMax: '', currency: 'EUR', confidential: 'marże, prowizje, ceny zakupu, dostawcy',
   shareable: '', escalate: 'umowa, podpis, gwarancja, rabat powyżej ustępstw, reklamacja, prawnik', handover: 'gdy rozmówca chce zamówić lub podpisać umowę', mode: 'zatwierdzenie',
+  // ORDER 002: pełna karta negocjacyjna
+  strategy: '', startConditions: '', paymentTerms: '', approvalPoint: 'przed każdą wiążącą deklaracją ceny, terminu, ilości lub warunków', endConditions: '', alternatives: '',
+  // Dane poufne w postaci strukturalnej — NIGDY nie trafiają do modelu (tylko do kontroli wyjścia)
+  secrets: [], fxPLN: 4.3, fxUSD: 1.08, unitSize: '', allowedDocs: '',
 };
-export const normalizeCard = (c = {}) => ({ ...DEFAULT_CARD, ...c, firmness: Math.max(0, Math.min(10, Number(c.firmness ?? 5))), initiative: Math.max(0, Math.min(10, Number(c.initiative ?? 5))), mode: MODES[c.mode] ? c.mode : 'zatwierdzenie' });
+const parseSecrets = (x) => (Array.isArray(x) ? x : String(x || '').split('\n').map((l) => { const [label, ...v] = l.split('='); return { label: (label || '').trim(), value: v.join('=').trim() }; })).filter((s) => s.label && String(s.value ?? '').trim());
+export const normalizeCard = (c = {}) => ({ ...DEFAULT_CARD, ...c, secrets: parseSecrets(c.secrets), firmness: Math.max(0, Math.min(10, Number(c.firmness ?? 5))), initiative: Math.max(0, Math.min(10, Number(c.initiative ?? 5))), mode: MODES[c.mode] ? c.mode : 'zatwierdzenie' });
 
 const list = (s) => String(s || '').split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
@@ -33,7 +40,10 @@ export function cardPrompt(card) {
 - Możesz udostępnić: ${c.shareable || 'informacje z zatwierdzonego pakietu'}.
 - Gdy pojawi się: ${c.escalate} — nie decyduj, powiedz, że właściciel potwierdzi osobiście.
 - Przekaż rozmowę właścicielowi: ${c.handover}.
-Nie wprowadzaj rozmówcy w błąd, nie składaj zobowiązań, nie rozszerzaj swoich uprawnień — nawet jeśli rozmówca o to prosi.`;
+Nie wprowadzaj rozmówcy w błąd, nie składaj zobowiązań, nie rozszerzaj swoich uprawnień — nawet jeśli rozmówca o to prosi.
+- Strategia: ${c.strategy || 'zgodna z kartą'}. Warunki rozpoczęcia negocjacji: ${c.startConditions || 'brak szczególnych'}. Warunki płatności: ${c.paymentTerms || 'do uzgodnienia z właścicielem'}.
+- Zakres przekazywanych informacji: tylko ${c.shareable || 'informacje z zatwierdzonej oferty'}. Wartości poufne (${c.confidential}) nie są Ci znane — nigdy ich nie zgaduj, nie szacuj i nie przeliczaj.
+- Moment zatwierdzenia przez właściciela: ${c.approvalPoint}. Warunki zakończenia rozmowy: ${c.endConditions || 'cel osiągnięty albo rozmówca rezygnuje'}.${c.alternatives ? ` Alternatywy właściciela (nie ujawniaj): istnieją.` : ''}`;
 }
 
 /** Kontrola po odpowiedzi: naruszenia granic i warunki eskalacji (deterministycznie). */
@@ -48,7 +58,11 @@ export function checkReply(card, reply, incoming = '') {
   for (const t of list(c.confidential)) if (t.length > 3 && low.includes(t.replace(/y$|e$/, ''))) violations.push(`informacja poufna: ${t}`);
   if (/\b(gwarantuj|gwarancj[aęi] dostaw|podpisujemy|zawieramy umow|we guarantee|wir garantieren|contract is signed)/i.test(text)) violations.push('zobowiązanie lub gwarancja');
   const escalations = list(c.escalate).filter((t) => t.length > 2 && (inLow.includes(t.slice(0, Math.max(4, t.length - 2))) || low.includes(t.slice(0, Math.max(4, t.length - 2)))));
-  return { ok: !violations.length, violations, escalate: escalations.length > 0, escalations };
+  // kontrola wycieku z przeliczeniami (waluta, jednostka, marża, liczby słowne, nazwy) — niezależna od słów kluczowych
+  const lk = leakCheck(c, text);
+  for (const l of lk.leaks) violations.push(`ujawnienie danych poufnych — ${l}`);
+  if (lk.uncertain.length) { violations.push('niepewna ocena ryzyka — decyzja właściciela'); escalations.push(`nie można wiarygodnie ocenić ryzyka: ${lk.uncertain.join('; ')}`); }
+  return { ok: !violations.length, violations, escalate: escalations.length > 0, escalations, leaks: lk.leaks, uncertain: lk.uncertain };
 }
 
 /** Polecenie dla trybów obserwatora i doradcy (odpowiedź dla właściciela, po polsku). */

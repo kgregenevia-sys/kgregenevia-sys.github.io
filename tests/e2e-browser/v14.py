@@ -65,7 +65,7 @@ async def main():
         n0 = len(BODIES)
         msgs = ["Hello, can we meet?", "Wann können wir sprechen?", "مرحبا، متى نلتقي؟", "你好，价格多少？"]
         cards = page.locator(".conv")
-        for i in range(4): await cards.nth(i).locator("textarea").fill(msgs[i])
+        for i in range(4): await cards.nth(i).locator("textarea[placeholder^='Wiadomość od rozmówcy']").fill(msgs[i])
         # wszystkie cztery w tym samym takcie (prawdziwa równoległość), potem wpisanie tekstu w trakcie odświeżania
         await page.evaluate("() => [...document.querySelectorAll('.conv')].forEach(c => [...c.querySelectorAll('button')].find(b => b.textContent.includes('Odpowiedz jako ALTER')).click())")
         await W(2500)
@@ -78,13 +78,13 @@ async def main():
         check("ryzyko i decyzje: oznaczenia na kartach", t.count("ryzyko: wysokie") == 2 and "Czeka na Ciebie: Przejmij rozmowę" in t)
         await page.screenshot(path="/home/claude/e2e/r3_22_centrum.png", full_page=True)
         # --- podwójne kliknięcie ---
-        c0 = page.locator(".conv", has_text="Li Wei"); await c0.locator("textarea").fill("Samples please"); n1 = len(BODIES)
+        c0 = page.locator(".conv", has_text="Li Wei"); await c0.locator("textarea[placeholder^='Wiadomość od rozmówcy']").fill("Samples please"); n1 = len(BODIES)
         btn = c0.locator("button", has_text="Odpowiedz jako ALTER")
         await btn.evaluate("b => { b.click(); b.disabled = false; b.click(); }"); await W(1500)
         check("podwójne kliknięcie „Odpowiedz” = jedno wywołanie modelu", len(BODIES) - n1 == 1, f"wywołania={len(BODIES) - n1}")
         # --- przejęcie, zakończenie ---
         await page.locator(".conv", has_text="Lothar Netto").locator("button", has_text="Przejmij").click(); await W(300)
-        check("Przejmij: etap „Prowadzisz Ty”, ALTER nie odpowiada", "Etap: Prowadzisz Ty" in await page.locator(".conv", has_text="Lothar Netto").inner_text() and await page.locator(".conv", has_text="Lothar Netto").locator("textarea").count() == 0)
+        check("Przejmij: etap „Prowadzisz Ty”, ALTER nie odpowiada", "Etap: Prowadzisz Ty" in await page.locator(".conv", has_text="Lothar Netto").inner_text() and await page.locator(".conv", has_text="Lothar Netto").locator("textarea[placeholder^='Wiadomość od rozmówcy']").count() == 0)
         await page.locator(".conv", has_text="John Smith").locator("button", has_text="Zakończ").click(); await W(400)
         check("Zakończ: rozmowa zakończona", "Etap: Zakończona" in await page.locator(".conv", has_text="John Smith").inner_text())
         # --- globalny STOP ---

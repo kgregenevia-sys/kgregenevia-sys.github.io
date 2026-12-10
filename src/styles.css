@@ -218,3 +218,4 @@ details.card > summary { cursor: pointer; font-weight: 600; min-height: 28px; }
 .conv.risk-hi { border-left-color: #e0603f; }
 .conv-last { white-space: pre-wrap; padding: 6px 8px; margin: 6px 0; border-radius: 10px; background: var(--panel2); }
 .badge.risk-b-ok { background: #2fa58a33; } .badge.risk-b-mid { background: #d9a44133; } .badge.risk-b-hi { background: #e0603f33; }
+.conv-last.blocked { border: 1px solid #e0603f; background: #e0603f1a; }
