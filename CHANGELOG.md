@@ -13,6 +13,7 @@
 - **Centrum Stwórcy (20)**: wyłącznik, uprawnienia, blokada integracji, unieważnianie linków, wersje mózgu, kopia i eksport, dziennik.
 - **Nawigacja**: 5 sekcji + wyszukiwarka funkcji; adresy ekranów.
 - **Poprawki**: blokada integracji była omijana przez preferowanego dostawcę; domyślny zakres pamięci przy automatycznym przypisaniu obszaru.
+- **Interfejs**: równe pola wyboru, czytelne komunikaty w jasnym motywie, podpowiedzi wskazują nowe miejsca w menu.
 - **Rejestr 20 modułów** z postępem liczonym wyłącznie z kryteriów potwierdzonych testem (`MODULE_REGISTRY.md`).
 
 ## 1.0.0-rc.1 — 2026-12-09 (Release Candidate)

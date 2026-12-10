@@ -8,7 +8,7 @@
     "versionCode": 7,
     "versionName": "1.0.0-rc.2",
     "apk": "ALTER-AI-1.0.0-rc.2.apk",
-    "sha256": "1467aac6912d21153ac1972d1e9ea457f37ae1a6388b886a931761ba2e3ddad7",
+    "sha256": "422f9672c50511385bf7662d88d61a282cc27b2aeeecbe6e66b405953ae85611",
     "signingCertSha256": "ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc",
     "updatesFrom": [
       "1.0.0-rc.1",

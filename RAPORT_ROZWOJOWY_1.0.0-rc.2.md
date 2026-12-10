@@ -4,10 +4,10 @@
 |---|---|
 | Wersja | **1.0.0-rc.2** (Release Candidate), Android versionCode 7 |
 | Data | 2026-12-10 |
-| Commit | `6d98f1e` (kod i dokumentacja etapu), tag `v1.0.0-rc.2` |
+| Commit | `6d98f1e` (etap B) + poprawki interfejsu po przeglądzie zrzutów — całość pod tagiem `v1.0.0-rc.2` |
 | Punkt przywracania | tag `rp-2026-12-10-przed-master-1.0` = 1.0.0-rc.1 (`63db1c5`), bundle `backup/alter-ai-rp-2026-12-10.bundle`, APK 1.0.0-rc.1 |
 | Etap | MASTER DEVELOPMENT ORDER 1.0 — audyt, rejestr 20 modułów, fundament cyfrowego mózgu, wytyczne prowadzenia rozmów |
-| APK | `ALTER-AI-1.0.0-rc.2.apk`, SHA-256 `1467aac6912d21153ac1972d1e9ea457f37ae1a6388b886a931761ba2e3ddad7`, certyfikat ten sam co 0.4.0 i rc.1 (`ac0373f2…debc`) |
+| APK | `ALTER-AI-1.0.0-rc.2.apk`, SHA-256 `422f9672c50511385bf7662d88d61a282cc27b2aeeecbe6e66b405953ae85611`, certyfikat ten sam co 0.4.0 i rc.1 (`ac0373f2…debc`) |
 
 ## 1. Stan 20 modułów
 Pełny rejestr z kryteriami i dowodami: `MODULE_REGISTRY.md`. Postęp = kryteria potwierdzone testem ÷ wszystkie kryteria.
@@ -81,6 +81,9 @@ instancji z kartą i kontrolą, filtry pamięci prywatnej i biznesowej, blokada 
 | Zablokowany w Centrum Stwórcy dostawca AI był używany, jeśli był ustawiony jako preferowany | test v11 („zablokowany Gemini nie jest używany”) | filtr blokady w `providerChain`; test przechodzi |
 | Automatyczne przypisanie obszaru dawało zły domyślny zakres pamięci | test brain-10 | zakres liczony z obszaru wyliczonego, nie z parametru |
 | Zasady rdzenia w obszarze Bezpieczeństwo nie wyświetlały się (zły typ danych) | test v11 | rozbicie tekstu zasad na linie |
+| Pola wyboru (blokada integracji, terminy spotkań) z tekstem rozjechanym w prawo | przegląd zrzutów ekranu | poprawka układu; zrzut po poprawce w dowodach |
+| Komunikaty (toasty) w jasnym motywie: ciemny tekst na ciemnym tle | przegląd zrzutów ekranu | jasny tekst; zrzut po poprawce |
+| Podpowiedzi wskazywały nieistniejące już zakładki („Ja”, „Mózg → Modele”) | przegląd zrzutów i tekstów | wskazują nowe miejsca (☰ → Zdjęcia i nagrania, ☰ → Silnik AI i modele) |
 | Testy kamery nie działały po uruchomieniu wprost (ścieżka do prywatnego nagrania twarzy jest celowo poza repozytorium) | learntest — 2 razy przekroczenie czasu | testy czytają `ALTER_FAKECAM` i jasno zgłaszają brak pliku; 10/10 |
 
 ## 7. Testy i wyniki (2026-12-10, wszystkie uruchomione naprawdę)
@@ -91,9 +94,11 @@ instancji z kartą i kontrolą, filtry pamięci prywatnej i biznesowej, blokada 
 | `v10.py` | 33/33 | pełna macierz 1.0 po zmianie nawigacji |
 | `v04.py` | 21/21 | z **prawdziwym** serwerem głosu XTTS-v2 |
 | `e2e.py` / `addons.py` / `learntest.py` / `t11.py` | 24/24 · 8/8 · 10/10 · PASS | regresja |
-| `run_upgrade.sh` | 4/4 · 7/7 · 3/3 | prawdziwa 0.4.0 → rc.2 w tej samej bazie → powrót do 0.4.0 z kopii |
+| `run_upgrade.sh` | 4/4 · 7/7 · 3/3 | prawdziwa 0.4.0 → rc.2 w tej samej bazie → powrót do 0.4.0 z kopii (przebieg na `6d98f1e`; późniejsze zmiany to wyłącznie CSS i teksty) |
 | `scantest.py` | poprawnie | nieruchome zdjęcie odrzucone: „Nie wykryto ruchu twarzy”, 0/10 min |
 | APK | PASS | podpis ten sam, versionCode 7, 0 kluczy w APK i w `dist`, 0 prywatnych mediów |
+
+Po poprawkach interfejsu ponownie: npm test 61/61, v11 24/24, v10 33/33, e2e 24/24, addons 8/8, learntest 10/10, t11, v04 21/21.
 
 Testy z atrapą modelu AI potwierdzają logikę (co trafia do modelu, co jest zatrzymane). **Nie potwierdzają jakości odpowiedzi
 prawdziwego modelu** — dlatego Negocjator i Silnik AI mają status GOTOWE DO TESTÓW, a żaden język nie jest jeszcze deklarowany.

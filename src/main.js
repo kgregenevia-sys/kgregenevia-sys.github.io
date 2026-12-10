@@ -240,7 +240,7 @@ function renderTalk(m) {
   const mode = prefs().mode || 'enhanced';
   statusChip = h('div', { class: 'modechip', onclick: cycleMode }, MODES[mode]?.label || mode);
   micEl = h('div', { class: 'mic' }, 'mikrofon wył.');
-  const label = h('div', { class: 'label' }, ui.photo ? 'Portret 2.5D — wersja tymczasowa (nie model 3D)' : 'Brak zdjęcia — dodaj w zakładce „Ja”');
+  const label = h('div', { class: 'label' }, ui.photo ? 'Portret 2.5D — wersja tymczasowa (nie model 3D)' : 'Brak zdjęcia — dodaj w ☰ → Zdjęcia i nagrania');
   const stage = h('div', { class: 'stage', onclick: interrupt }, canvas, statusChip, micEl, label);
   chatEl = h('div', { class: 'chat' });
   partialEl = h('div', { class: 'partial' });
@@ -269,7 +269,7 @@ function renderTalk(m) {
     if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
   }
   const msgs = store.all('messages').sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
-  if (!msgs.length) chatEl.append(bubble('assistant', 'Jestem ALTER. Mów albo pisz. Działają już: „zapamiętaj …”, „przypomnij mi jutro o 9 …”, „dodaj zadanie …”, „co ustaliliśmy w sprawie …”. Rozmowę z modelem AI włączysz, wklejając klucz w Mózg → Modele.'));
+  if (!msgs.length) chatEl.append(bubble('assistant', 'Jestem ALTER. Mów albo pisz. Działają już: „zapamiętaj …”, „przypomnij mi jutro o 9 …”, „dodaj zadanie …”, „co ustaliliśmy w sprawie …”. Rozmowę z modelem AI włączysz, wklejając klucz w ☰ → Silnik AI i modele.'));
   for (const msg of msgs) chatEl.append(bubble(msg.role, msg.content, msg.meta, msg.id));
   chatEl.scrollTop = chatEl.scrollHeight;
 }
@@ -782,7 +782,7 @@ function renderGrowth(m) {
           const p = await engine.proposeBrainUpgrade();
           const nb = await newBrainVersion(p.sections, `Propozycja ALTER: ${p.rationale.slice(0, 120)}`, { activate: false, extra: { rationale: p.rationale, benefits: p.benefits, risks: p.risks } });
           out.replaceChildren(h('div', { class: 'card ok' }, h('b', {}, `Propozycja mózgu v${nb.version} gotowa`), h('div', { class: 't muted', style: 'margin-top:6px' }, `Uzasadnienie: ${p.rationale}\nKorzyści: ${p.benefits}\nRyzyka: ${p.risks}\nModel: ${p.model}`), h('button', { style: 'margin-top:8px', onclick: () => go('brain') }, 'Zobacz różnice i zatwierdź')));
-        } catch (err) { out.replaceChildren(h('div', { class: 'card err' }, err.code === 'NO_KEYS' ? 'Najpierw podłącz model AI (Mózg → Modele).' : err.message)); }
+        } catch (err) { out.replaceChildren(h('div', { class: 'card err' }, err.code === 'NO_KEYS' ? 'Najpierw podłącz model AI (☰ → Silnik AI i modele).' : err.message)); }
         e.target.disabled = false; e.target.textContent = 'Przygotuj nową wersję mózgu';
       } }, 'Przygotuj nową wersję mózgu')),
     out,
@@ -839,7 +839,7 @@ async function renderAvatarMode(m) {
   const info = h('div', { class: 'muted', style: 'margin:8px 0' });
   const set = async (v) => {
     if (v === '3d') {
-      if (!ui.photo) return toast('Najpierw dodaj zdjęcie twarzy (zakładka Ja).');
+      if (!ui.photo) return toast('Najpierw dodaj zdjęcie twarzy (☰ → Zdjęcia i nagrania).');
       if (!ui.face?.landmarks) {
         toast('Buduję siatkę 3D twarzy z Twojego zdjęcia…');
         const face = await analyzePhoto(ui.photo).catch(() => null);
@@ -852,7 +852,7 @@ async function renderAvatarMode(m) {
     await setPrefs({ avatarMode: v });
     go('talk');
   };
-  info.textContent = p ? `Główne zdjęcie: ${p.name || 'zdjęcie'} · ${p.face ? 'twarz wykryta' : 'twarzy nie wykryto'}` : 'Brak zdjęć — dodaj je w zakładce Ja.';
+  info.textContent = p ? `Główne zdjęcie: ${p.name || 'zdjęcie'} · ${p.face ? 'twarz wykryta' : 'twarzy nie wykryto'}` : 'Brak zdjęć — dodaj je w ☰ → Zdjęcia i nagrania.';
   const fr = prefs().framing || 'head';
   m.append(h('h2', {}, 'Postać ALTER'),
     h('div', { class: 'seg' }, h('button', { class: mode === '2.5d' ? 'on' : '', onclick: () => set('2.5d') }, 'Portret 2.5D'), h('button', { class: mode === '3d' ? 'on' : '', onclick: () => set('3d') }, 'Cała głowa 3D')), info,
@@ -1099,7 +1099,7 @@ function renderApiHub(m) {
           if (!confirm('Zgoda: wysłać to nagranie Twojego głosu na Twój serwer głosu, aby rozwinąć klon?')) return;
           e.target.disabled = true; e.target.textContent = 'Wysyłam…';
           try { const r = await apihub.enrollVoice(await store.readMedia(v.id), v.mime || 'audio/ogg', 'glos'); e.target.textContent = `✓ +${r.added_seconds} s (razem ${r.seconds} s)`; } catch (er) { e.target.textContent = 'Błąd'; toast(er.message); e.target.disabled = false; }
-        } }, 'Dodaj do klonu'))) : h('div', { class: 'muted' }, 'Brak nagrań. Nagraj głos w zakładce „Ja”.')),
+        } }, 'Dodaj do klonu'))) : h('div', { class: 'muted' }, 'Brak nagrań. Nagraj głos w ☰ → Zdjęcia i nagrania.')),
     h('div', { class: 'card' }, h('b', {}, '👂 Słuch (rozpoznawanie mowy)'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Język, w którym mówisz do ALTER.'), sttSel),
     h('div', { class: 'card' }, h('b', {}, '✦ Modele (mózg)'), Object.entries(PROVIDERS).map(([k, p]) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.label), h('span', { class: `badge ${engine.keys()[k] ? 'green' : ''}` }, engine.keys()[k] ? 'klucz ✓' : 'brak klucza'))),
       h('button', { style: 'margin-top:8px', onclick: () => go('brain') }, 'Klucze i routing →')),
@@ -1196,7 +1196,7 @@ function renderCard(m) {
     let pkg; try { pkg = cardM.buildPublicPackage(c); } catch (e) { toast('Najpierw popraw pakiet (eksport zablokowany).'); return; }
     hist.push({ role: 'user', content: t }); pv.append(bubble('user', t));
     const b = bubble('assistant', '…'); pv.append(b);
-    try { const r = await engine.businessChat(pkg, hist, { onDelta: (d, full) => { if (full) b._body.textContent = full; } }); hist.push({ role: 'assistant', content: r.text }); b._body.textContent = r.text; voice.speak(r.text, { token: voice.newSpeechToken() }); } catch (e) { b._body.textContent = e.code === 'NO_KEYS' ? 'Podgląd wymaga klucza modelu (Mózg → Modele).' : `Błąd: ${e.message}`; }
+    try { const r = await engine.businessChat(pkg, hist, { onDelta: (d, full) => { if (full) b._body.textContent = full; } }); hist.push({ role: 'assistant', content: r.text }); b._body.textContent = r.text; voice.speak(r.text, { token: voice.newSpeechToken() }); } catch (e) { b._body.textContent = e.code === 'NO_KEYS' ? 'Podgląd wymaga klucza modelu (☰ → Silnik AI i modele).' : `Błąd: ${e.message}`; }
   };
   m.append(h('h2', {}, 'Wizytówka AI — moduł 15'),
     h('div', { class: 'card' }, h('b', {}, '🧱 Dwa oddzielne mózgi'), h('div', { class: 'muted', style: 'margin-top:4px' }, 'PRYWATNY (ten telefon): pamięć, zadania, styl, klucze — nie opuszcza urządzenia.\nBIZNESOWY (wizytówka): widzi tylko pakiet, który tu zatwierdzisz. Eksport jest blokowany, jeśli wykryję marże, prowizje, ceny zakupu, dostawców, klucze, hasła lub dokumenty poufne.\nWizytówka zawsze mówi, że jest Twoim przedstawicielem AI, nie zawiera umów, nie daje gwarancji, a rezerwacje oznacza „DO POTWIERDZENIA”.')),
@@ -1287,7 +1287,7 @@ function renderAgent(m) {
     sec('🎚 Autonomia (0–10)', slider, lab, h('div', { class: 'muted', style: 'margin:6px 0' }, 'Wiadomości do ludzi (mail, WhatsApp, SMS, telefon, kalendarz) zawsze wymagają Twojego kliknięcia — żaden poziom tego nie omija. Podniesienie poziomu wymaga PIN-u.'),
       h('button', { class: 'primary', onclick: async () => { try { const v = Number(slider.value); const pin = v > lvl ? await askPin('PIN — podniesienie autonomii') : null; if (v > lvl && pin == null) return; await agent.setAutonomy(v, pin); toast(`Autonomia: ${v}.`); } catch (e) { toast(e.message); } renderTab(); } }, 'Zapisz poziom')),
     sec('🗺 Zaplanuj zadanie wieloetapowe', goal, h('div', { class: 'row', style: 'margin-top:8px' },
-      h('button', { class: 'primary', onclick: async (e) => { if (!goal.value.trim()) return; e.target.disabled = true; e.target.textContent = 'Planuję…'; try { await engine.planTask(goal.value.trim()); const r = await agent.runQueue(agentDeps(), { killSwitch: !!prefs().killSwitch }); toast(`Plan gotowy. Wykonane samodzielnie: ${r.done}, czeka na Ciebie: ${r.waiting}.`); } catch (er) { toast(er.code === 'NO_KEYS' ? 'Planowanie wymaga klucza modelu (Mój mózg → Modele).' : er.message); } renderTab(); } }, 'Zaplanuj i uruchom'),
+      h('button', { class: 'primary', onclick: async (e) => { if (!goal.value.trim()) return; e.target.disabled = true; e.target.textContent = 'Planuję…'; try { await engine.planTask(goal.value.trim()); const r = await agent.runQueue(agentDeps(), { killSwitch: !!prefs().killSwitch }); toast(`Plan gotowy. Wykonane samodzielnie: ${r.done}, czeka na Ciebie: ${r.waiting}.`); } catch (er) { toast(er.code === 'NO_KEYS' ? 'Planowanie wymaga klucza modelu (☰ → Silnik AI i modele).' : er.message); } renderTab(); } }, 'Zaplanuj i uruchom'),
       h('button', { onclick: async () => { const r = await agent.runQueue(agentDeps(), { killSwitch: !!prefs().killSwitch }); toast(r.blocked ? 'Wyłącznik bezpieczeństwa: kolejka zatrzymana.' : `Wykonane: ${r.done}, czeka: ${r.waiting}, błędy: ${r.failed}.`); renderTab(); } }, 'Uruchom kolejkę'))),
     plansBox);
   renderAgentBase(m);
@@ -1330,7 +1330,7 @@ function instanceCard(x, pkg) {
         h('button', { onclick: async (ev) => { ev.target.disabled = true; try { out.append(h('div', { class: 'card muted', style: 'white-space:pre-wrap' }, `PL: ${await engine.translatePl(r.text)}`)); } catch (er) { toast(er.message); } } }, 'Tłumaczenie PL'),
         h('button', { onclick: () => out.append(actionCard(agent.normalize({ type: 'whatsapp', phone: '', body: r.text }))) }, 'Wyślij przez WhatsApp'),
         h('button', { onclick: () => out.append(actionCard(agent.normalize({ type: 'share', body: r.text }))) }, 'Udostępnij')));
-    } catch (er) { b._body.textContent = er.name === 'AbortError' ? 'Zatrzymane.' : er.code === 'NO_KEYS' ? 'Instancje wymagają klucza modelu (Mój mózg → Modele).' : `Błąd: ${er.message}`; }
+    } catch (er) { b._body.textContent = er.name === 'AbortError' ? 'Zatrzymane.' : er.code === 'NO_KEYS' ? 'Instancje wymagają klucza modelu (☰ → Silnik AI i modele).' : `Błąd: ${er.message}`; }
   };
   const rep = h('div');
   return h('div', { class: 'card', style: `border-color:${x.status === 'aktywna' ? '#5b8cff55' : '#444'}` },
@@ -1371,7 +1371,7 @@ function renderBusiness(m) {
       sec('❖ Ustalenia projektu', business.projectMemories(p.id).slice(-8).map((x) => h('div', { class: 'list-item muted' }, `${String(x.created_at).slice(0, 10)} — ${x.content}`)), nT,
         h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { if (!nT.value.trim()) return; await store.put('memories', { content: nT.value.trim(), category: 'ustalenia', kind: 'deklaracja', status: 'aktywny', source: `projekt ${p.name}`, project_id: p.id }); draw(); } }, 'Zapisz ustalenie')),
       sec('📝 Oferta (tylko dane tego projektu)', brief, h('div', { class: 'row', style: 'margin-top:6px' },
-        h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; offer.textContent = '…'; try { offer.textContent = await engine.draftOffer(p.id, brief.value || 'Standardowa oferta', { onDelta: (d, full) => { if (full) offer.textContent = full; } }); } catch (er) { offer.textContent = er.code === 'NO_KEYS' ? 'Wymaga klucza modelu (Mój mózg → Modele).' : er.message; } e.target.disabled = false; } }, 'Przygotuj ofertę'),
+        h('button', { class: 'primary', onclick: async (e) => { e.target.disabled = true; offer.textContent = '…'; try { offer.textContent = await engine.draftOffer(p.id, brief.value || 'Standardowa oferta', { onDelta: (d, full) => { if (full) offer.textContent = full; } }); } catch (er) { offer.textContent = er.code === 'NO_KEYS' ? 'Wymaga klucza modelu (☰ → Silnik AI i modele).' : er.message; } e.target.disabled = false; } }, 'Przygotuj ofertę'),
         h('button', { onclick: async () => { await setPrefs({ activeProject: p.id }); go('talk'); send(`Przeprowadź analizę ryzyka projektu „${p.name}”: ryzyka prawne, finansowe, operacyjne, partnerskie; prawdopodobieństwo, skutek, jak ograniczyć, co sprawdzić.`, 'tekst', { modeOverride: 'critical' }); } }, 'Analiza ryzyka')), offer,
         h('button', { style: 'margin-top:6px', onclick: () => offer.textContent && (Capacitor.isNativePlatform() ? Share.share({ text: offer.textContent }) : navigator.clipboard?.writeText(offer.textContent)) }, 'Udostępnij / kopiuj')),
       h('div', { class: 'muted' }, 'Agent nie zawiera umów, nie wykonuje płatności i nie zaciąga zobowiązań — przygotowuje, Ty decydujesz.'));
@@ -1450,7 +1450,7 @@ function renderIntegrations(m) {
   const row = (name, state, ok, note) => h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, name), h('span', { class: `badge ${ok === true ? 'green' : ok === false ? 'red' : 'amber'}` }, state)), note ? h('div', { class: 'muted' }, note) : null);
   const vsOut = h('div');
   m.append(h('h2', {}, 'Integracje'), h('div', { class: 'muted' }, 'Rzeczywisty stan — bez udawania połączeń.'),
-    sec('Modele AI (API)', Object.entries(PROVIDERS).map(([p, info]) => row(info.label, k[p] ? 'podłączony' : 'brak', k[p] ? true : null, info.local ? 'Model na Twoim komputerze (Ollama/LM Studio) — adres w Mój mózg → Modele.' : null)), h('button', { onclick: () => go('brain') }, 'Podłącz / zmień →')),
+    sec('Modele AI (API)', Object.entries(PROVIDERS).map(([p, info]) => row(info.label, k[p] ? 'podłączony' : 'brak', k[p] ? true : null, info.local ? 'Model na Twoim komputerze (Ollama/LM Studio) — adres w ☰ → Silnik AI i modele.' : null)), h('button', { onclick: () => go('brain') }, 'Podłącz / zmień →')),
     sec('Głos', row('ALTER Voice Server (klon)', vs ? 'skonfigurowany' : 'brak', vs ? null : false, vs ? vs.url : 'Uruchom serwer (server/voice) i wpisz adres w Mój głos.'), h('button', { onclick: async () => { vsOut.textContent = 'Sprawdzam…'; const r = await apihub.voiceServerHealth(); vsOut.textContent = r.ok ? `✓ działa · próbki ${r.samples} (${r.seconds} s)` : `✗ ${r.reason}`; } }, 'Sprawdź'), vsOut, row('Głos systemu telefonu', 'dostępny', true)),
     sec('Wizytówka', row('Serwer wizytówki (Apps Script)', c.url ? 'adres zapisany' : 'niewdrożony', c.url ? null : false, c.url || 'Instrukcja: server/card/README.md. Publiczny dostęp tylko po Twojej decyzji.')),
     sec('Aplikacje telefonu', row('Poczta, WhatsApp, SMS, telefon, mapy, Kalendarz Google', 'przez karty akcji', true, 'Otwierane w aplikacji docelowej — wysyłasz Ty.'), row('Powiadomienia systemowe', 'dostępne', true)),

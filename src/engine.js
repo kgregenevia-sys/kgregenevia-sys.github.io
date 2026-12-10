@@ -100,7 +100,7 @@ export function spend(now = new Date()) {
 export function checkBudget() {
   const b = budget(), s = spend();
   const err = (msg) => Object.assign(new Error(msg), { code: 'BUDGET' });
-  if (b.dailyUsd > 0 && s.day >= b.dailyUsd) throw err(`Osiągnięty dzienny limit kosztów modeli: ${b.dailyUsd} USD (wydano ${s.day.toFixed(3)} USD). Zmień limit w Mózg → Koszty albo użyj darmowego Gemini.`);
+  if (b.dailyUsd > 0 && s.day >= b.dailyUsd) throw err(`Osiągnięty dzienny limit kosztów modeli: ${b.dailyUsd} USD (wydano ${s.day.toFixed(3)} USD). Zmień limit w ☰ → Silnik AI i modele → Koszty (lub Centrum Stwórcy) albo użyj darmowego Gemini.`);
   if (b.monthlyUsd > 0 && s.month >= b.monthlyUsd) throw err(`Osiągnięty miesięczny limit kosztów modeli: ${b.monthlyUsd} USD (wydano ${s.month.toFixed(3)} USD).`);
 }
 const keyFor = (provider) => { if (provider === 'local') { setBaseUrl('local', String(keys().local).replace(/\/$/, '')); return 'none'; } return keys()[provider]; };
@@ -260,7 +260,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   } catch (e) {
     if (e.name === 'AbortError') return reply('', { cid, kind: 'aborted' });
     if (e.code === 'BUDGET') return reply(e.message, { cid, kind: 'system' });
-    if (e.code === 'NO_KEYS') return reply('Nie mam jeszcze podłączonego żadnego modelu AI. Wejdź w Mózg → Modele i wklej klucz Gemini (darmowy). Polecenia „zapamiętaj”, „przypomnij mi”, „dodaj zadanie” i „co ustaliliśmy” działają już teraz.', { cid, kind: 'system' });
+    if (e.code === 'NO_KEYS') return reply('Nie mam jeszcze podłączonego żadnego modelu AI. Wejdź w ☰ → Silnik AI i modele i wklej klucz Gemini (darmowy). Polecenia „zapamiętaj”, „przypomnij mi”, „dodaj zadanie” i „co ustaliliśmy” działają już teraz.', { cid, kind: 'system' });
     return reply(`Nie udało się uzyskać odpowiedzi od modeli: ${e.message}`, { cid, kind: 'error' });
   }
 }
@@ -364,9 +364,9 @@ const KEY_CATEGORIES = {
 export function growthReport() {
   const items = [];
   const k = keys();
-  if (!Object.keys(k).length) items.push({ prio: 1, title: 'Podłącz model AI', how: 'Mózg → Modele → wklej darmowy klucz Gemini.', link: 'https://aistudio.google.com/apikey' });
+  if (!Object.keys(k).length) items.push({ prio: 1, title: 'Podłącz model AI', how: '☰ → Silnik AI i modele → wklej darmowy klucz Gemini.', link: 'https://aistudio.google.com/apikey' });
   const s = activeBrain().sections || {};
-  if ((s.knowledge || '').length < 400) items.push({ prio: 1, title: 'Wiedza o Twoim świecie jest uboga', how: 'Wklej w Mózg → Instrukcje → Wiedza: czym się zajmujesz, Twoje firmy i projekty, ludzie, liczby, które musisz znać, zasady, którymi się kierujesz.' });
+  if ((s.knowledge || '').length < 400) items.push({ prio: 1, title: 'Wiedza o Twoim świecie jest uboga', how: 'Wklej w ☰ → Silnik AI i modele → Instrukcje → Wiedza: czym się zajmujesz, Twoje firmy i projekty, ludzie, liczby, które musisz znać, zasady, którymi się kierujesz.' });
   if ((s.spirit || '').length < 250) items.push({ prio: 1, title: 'Opisz swojego ducha i styl', how: 'Panel ☰ → „Mój duch i styl”: Twoje wartości, mocne strony, jak chcesz, żeby do Ciebie mówić, kiedy wątpisz.' });
   const mems = store.all('memories').filter((m) => m.status === 'aktywny');
   for (const [cat, how] of Object.entries(KEY_CATEGORIES)) {
@@ -493,7 +493,7 @@ async function interviewAnswer(text, cid) {
 async function endInterview(cid, prefix = '') {
   const done = interview; interview = null;
   await store.logEvent('learning.finished', { topic: done.id, saved: done.saved }, cid);
-  return reply(`${prefix ? `${prefix}\n\n` : ''}Koniec nauki „${INTERVIEWS[done.id].title}”. Zapisałem ${done.saved} odpowiedzi — od teraz biorę je pod uwagę w rozmowach. Zobaczysz je w zakładce Pamięć.`, { cid, kind: 'learning' });
+  return reply(`${prefix ? `${prefix}\n\n` : ''}Koniec nauki „${INTERVIEWS[done.id].title}”. Zapisałem ${done.saved} odpowiedzi — od teraz biorę je pod uwagę w rozmowach. Zobaczysz je w Mój mózg → Moja pamięć.`, { cid, kind: 'learning' });
 }
 
 // ---------- Nauka: wklejona wiedza -> propozycje wpisów do pamięci ----------
