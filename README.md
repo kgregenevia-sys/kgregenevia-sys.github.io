@@ -6,7 +6,9 @@ Repozytorium nie zawiera danych właściciela ani kluczy.
 
 
 
-## 1.0.0-rc.1 (Release Candidate)
+## 1.0.0-rc.2 (Release Candidate)
+Nowe: mapa mózgu (15 obszarów, zatwierdzanie i cofanie zmian), zakresy pamięci, karta sterowania rozmową (negocjator),
+pulpit Start, Centrum Stwórcy, 5 sekcji nawigacji. Raport etapu: `RAPORT_ROZWOJOWY_1.0.0-rc.2.md`.
 Pełny opis: `CHANGELOG.md`. Stan i wznowienie: `SYSTEM_PRODUCTION_STATE.md`. Testy: `TEST_RESULTS.md` (T01–T47).
 Architektura: `ARCHITECTURE.md`. Bezpieczeństwo: `SECURITY_REPORT.md`. Instalacja: `INSTALL.md`. Aktualizacja i powrót: `UPGRADE_GUIDE.md`.
 Modele AI: `AI_MODELS.md`. Rozbudowa: `EXTENDING.md`. Rejestr modułów: `MODULE_REGISTRY.md`. Testy na telefonie: `TESTY-TELEFON.md`.

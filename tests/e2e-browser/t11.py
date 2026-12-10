@@ -8,7 +8,7 @@ async def main():
         errs = []; page.on("pageerror", lambda e: errs.append(str(e))); page.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
         await page.goto("http://localhost:4173/"); await page.wait_for_selector("text=Ustaw PIN i zacznij")
         await page.fill("input[placeholder='••••']", "2468"); await page.fill("input[placeholder='powtórz']", "2468"); await page.click("text=Ustaw PIN i zacznij"); await page.wait_for_selector("header.top")
-        await page.click("nav.tabs >> text=Ja"); await page.wait_for_timeout(500)
+        await page.evaluate("location.hash='#me'"); await page.wait_for_timeout(400); await page.wait_for_timeout(500)
         await page.locator("main button", has_text="● Nagraj").first.click(); await page.wait_for_timeout(4000)
         await page.locator("main button", has_text="■ Zakończ").first.click(); await page.wait_for_timeout(2000)
         t = await page.inner_text("main")

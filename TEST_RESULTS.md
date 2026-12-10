@@ -1,12 +1,13 @@
-# ALTER AI 1.0.0-rc.1 — macierz testów (stan rzeczywisty)
+# ALTER AI 1.0.0-rc.2 — macierz testów (stan rzeczywisty)
 
 Środowisko: Linux, Chrome (Playwright), Node 24, prawdziwa baza IndexedDB z szyfrowaniem, modele AI jako atrapa sieci
 (brak prawdziwych kluczy w testach), serwer głosu XTTS-v2 uruchomiony naprawdę. **Brak fizycznego telefonu i emulatora Android.**
 Kod aplikacji w przeglądarce = ten sam kod, który jest w APK (WebView).
 
-Zestawy: `npm test` (54 testy: core-10, scanner-10, engines-04, card-server, intents, memory-brain, providers-stream, facegeo),
+Zestawy: `npm test` (61 testów: brain-10, core-10, scanner-10, engines-04, card-server, intents, memory-brain, providers-stream, facegeo),
+`tests/e2e-browser/v11.py` (24/24 — mapa mózgu, pamięć, tożsamość, negocjator, Centrum Stwórcy),
 `tests/e2e-browser/v10.py` (33/33), `upgrade.py` przez `run_upgrade.sh` (14/14), `v04.py` (21/21, prawdziwy serwer głosu),
-`e2e.py` (24/24), `addons.py` (8/8), `learntest.py` (10/10, wirtualna kamera), `scantest.py` (zdjęcie i emulacja ruchu), `t11.py`.
+`e2e.py` (24/24), `addons.py` (8/8), `learntest.py` (10/10, wirtualna kamera; `ALTER_FAKECAM`=prywatny plik poza repozytorium), `scantest.py` (zdjęcie i emulacja ruchu), `t11.py`.
 
 | Test | Status | Dowód |
 |---|---|---|
@@ -55,8 +56,24 @@ Zestawy: `npm test` (54 testy: core-10, scanner-10, engines-04, card-server, int
 | T43 aktualizacje modułowe | PASS | v10 [T43]: flaga modułu ukrywa/przywraca bez utraty danych |
 | T44 rollback | PASS | core-10 + upgrade.py: przywrócenie danych w 1.0 i praca na 0.4.0 po przywróceniu z pliku |
 | T45 pełna regresja | PASS | wszystkie zestawy powyżej |
-| T46 końcowy build | PASS | APK 1.0.0-rc.1 (versionCode 6) podpisany; RELEASE_MANIFEST.json |
+| T46 końcowy build | PASS | APK 1.0.0-rc.2 (versionCode 7) podpisany tym samym certyfikatem; RELEASE_MANIFEST.json |
 | T47 spójność i kompletność | PASS | v10 [T47] + T36/T37 |
 
 **Podsumowanie:** 44 PASS, 2 BLOCKED (T01, T08), 1 NOT TESTED (T13 — ocena wizualna). Moduły zablokowane poza macierzą: biometria urządzenia, Health Connect, iOS (kompilacja), synchronizacja.
 Oznaczenie wydania: **Release Candidate** — warunek 1.0.0 (testy na telefonie) niespełniony.
+
+## MASTER DEVELOPMENT ORDER 1.0 — etap B (fundament cyfrowego mózgu), 2026-12-10
+| Obszar | Wynik | Dowód |
+|---|---|---|
+| Mapa mózgu: 15 obszarów, 10 części obszaru, zatwierdź/edytuj/odrzuć/przenieś/cofnij | PASS | v11, brain-10 |
+| Przetestuj element: symulacja przed/po (2 zapytania, element dalej czeka) | PASS | v11 |
+| Nauka z rozmowy → propozycje AI czekają na decyzję | PASS | v11 (atrapa modelu: logika, nie jakość) |
+| Sprzeczności i zastępowanie wiedzy | PASS | brain-10 |
+| Obszary Bezpieczeństwo/Uprawnienia zablokowane dla AI | PASS | brain-10, v11 |
+| Pamięć: 8 zakresów, izolacja, wygasanie, eksport, filtry | PASS | brain-10, v11 |
+| Tożsamość: deklaracja właściciela vs wniosek AI | PASS | v11, brain-10 |
+| Negocjator: karta w mózgu instancji, cena poniżej minimum zatrzymana, eskalacja, 4 tryby (zatwierdzenie, obserwator, doradca, przygotowanie) | PASS | v11, brain-10 |
+| Negocjator: tryb ograniczonej autonomii | NOT TESTED | działa tylko w kanale wizytówki, która nie jest wdrożona |
+| Centrum Stwórcy: blokada integracji (także preferowanego dostawcy) | PASS | brain-10, v11 — test wykrył i potwierdził poprawkę błędu |
+| Pulpit: 3 pytania z danych + globalne zatrzymanie | PASS | v11, brain-10 |
+| Regresja: v10 33/33, v04 21/21, e2e 24/24, addons 8/8, learntest 10/10, t11, upgrade 4/4 · 7/7 · 3/3, skaner (zdjęcie odrzucone) | PASS | przebiegi z 2026-12-10 |

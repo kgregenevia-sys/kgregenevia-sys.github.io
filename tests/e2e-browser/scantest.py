@@ -1,3 +1,6 @@
+import os, sys
+CAM = os.environ.get("ALTER_FAKECAM", "")  # prywatne nagranie twarzy — poza repozytorium
+if not CAM or not os.path.exists(CAM): sys.exit("ZABLOKOWANE: ustaw ALTER_FAKECAM=<ścieżka do prywatnego pliku .y4m>")
 import asyncio, time, sys
 SKIP_AFTER = float(sys.argv[1]) if len(sys.argv) > 1 else 3
 LIMIT = float(sys.argv[2]) if len(sys.argv) > 2 else 240
@@ -5,7 +8,7 @@ from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader",
-            "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=FAKECAM_Y4M_PATH"])
+            "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=" + CAM])
         ctx = await b.new_context(viewport={"width":412,"height":880}, permissions=["camera"])
         page = await ctx.new_page(); errs=[]; page.on("pageerror", lambda e: errs.append(str(e)))
         await page.goto("http://localhost:4173/")

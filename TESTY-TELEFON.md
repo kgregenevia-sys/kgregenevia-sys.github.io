@@ -1,9 +1,9 @@
-# ALTER 1.0.0-rc.1 — testy wymagające fizycznego telefonu
+# ALTER 1.0.0-rc.2 — testy wymagające fizycznego telefonu
 
 Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz ✓ / ✗ i opisz, co widzisz.
 
 ## A. Instalacja i bezpieczeństwo
-1. Instalacja ALTER-AI-1.0.0-rc.1.apk **na wersję 0.4.0** (ten sam podpis) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje schemat 2 i historię migracji.
+1. Instalacja ALTER-AI-1.0.0-rc.2.apk **na wersję 1.0.0-rc.1 lub 0.4.0** (ten sam podpis) — dane, PIN i skan zostają; ☰ → Aktualizacje pokazuje schemat 2 i historię migracji.
 2. Blokada po 15 min w tle, odblokowanie PIN-em.
 3. Agent → Uprawnienia → zmiana złym PIN-em = odrzucona; dobrym = zapisana.
 
@@ -56,3 +56,11 @@ Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz 
 37. Biznes: przypomnienie zobowiązania projektu na ekranie blokady.
 38. Motyw jasny/ciemny, płynność tła, bateria po 30 min.
 39. Aktualizacje: „Zapisz kopię sprzed aktualizacji do pliku” → plik w telefonie.
+
+## Nowe w 1.0.0-rc.2 (5 minut)
+- Dolny pasek: Start · Mój mózg · Reprezentacje · Praca · Stwórca. Menu ☰ → wpisz „głos” — wyszukiwarka pokazuje „Mój głos”.
+- Mój mózg → dotknij obszaru (np. Negocjacje) → widać 10 części. Dodaj zasadę → „Cofnij ostatnią zmianę” → znika.
+- Po kilku rozmowach: Mój mózg → „Podsumuj naukę z rozmów” → propozycje czekają na Twoje Zatwierdź / Odrzuć / Przetestuj.
+- Moje instancje → rozwiń „Karta sterowania rozmową” → ustaw cel, cenę minimalną, inicjatywę 8 → wklej wiadomość rozmówcy → odpowiedź
+  poniżej ceny minimalnej ma zostać zatrzymana. Tryb „Doradca” → podpowiedź po polsku tylko dla Ciebie.
+- Centrum Stwórcy → zablokuj Gemini (PIN) → rozmowa nie używa Gemini; odblokuj.

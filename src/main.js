@@ -14,7 +14,7 @@ import { PortraitAvatar, analyzePhoto, bubbleImage } from './avatar.js';
 import { Face3DAvatar } from './face3d.js';
 import * as scanner from './scanner.js';
 import { toPixels } from './facegeo.js';
-import { MODES, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
+import { MODES, LOCKED_CORE, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, pickModels } from './providers.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
@@ -32,6 +32,9 @@ import * as business from './business.js';
 import * as health from './health.js';
 import * as inst from './instances.js';
 import { detectInjection } from './guard.js';
+import * as brainmap from './brainmap.js';
+import * as nego from './negotiator.js';
+import { dashboard } from './home.js';
 
 const APP_VERSION = core.APP_VERSION;
 const $app = document.getElementById('app');
@@ -146,8 +149,9 @@ async function afterUnlock() {
 }
 
 // ---------- powłoka i zakładki ----------
+// 5 głównych sekcji (moduł UI): Start · Mój mózg · Moje reprezentacje · Moja praca · Centrum Stwórcy
 const TABS = [
-  ['talk', '◉', 'Rozmowa'], ['memory', '❖', 'Pamięć'], ['tasks', '☑', 'Zadania'], ['brain', '✦', 'Mózg'], ['me', '☺', 'Ja'], ['settings', '⚙', 'Ustawienia'],
+  ['talk', '◉', 'Start'], ['brainmap', '✦', 'Mój mózg'], ['reps', '⧉', 'Reprezentacje'], ['work', '▣', 'Praca'], ['creator', '⛨', 'Stwórca'],
 ];
 function renderShell() {
   const header = h('header', { class: 'top' }, h('button', { class: 'burger', onclick: openDrawer, 'aria-label': 'Panel boczny' }, '☰'), h('div', { class: 'title' }, 'ALTER'), h('div', { class: 'state' }, MODES[prefs().mode || 'enhanced']?.label || ''));
@@ -157,27 +161,42 @@ function renderShell() {
 
 // ---------- PANEL BOCZNY Z DODATKAMI ----------
 const DRAWER = [
-  ['', [
+  ['START', [
     ['converse', '◉', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk albo pisana. Mów, pytaj, zlecaj.'],
+    ['talk', '⌂', 'Pulpit', 'Co się dzieje, co wymaga Twojej decyzji, jakie masz możliwości.'],
+  ]],
+  ['MÓJ MÓZG', [
+    ['brainmap', '✦', 'Mój mózg', 'Mapa 15 obszarów: co wiem, skąd, czego się nauczyłem, co czeka na zatwierdzenie.'],
+    ['identity', '◎', 'Moja tożsamość', 'Charakter, wartości, granice — tylko to, co potwierdzisz. Wnioski AI czekają na Ciebie.'],
+    ['memory', '❖', 'Moja pamięć', 'Osiem obszarów pamięci: z datą, źródłem, pewnością, edycją, usuwaniem i eksportem.'],
+    ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, podsumowanie nauki z rozmowy, Akademia języków.'],
+    ['style', '◑', 'Lustro osobowości', 'Twój styl myślenia, komunikacji, negocjacji i decyzji — z uzasadnieniem i źródłem.'],
+    ['brain', '⚙', 'Silnik AI i modele', 'Instrukcje, wersje mózgu, modele AI, routing, koszty i limity.'],
+  ]],
+  ['MOJE REPREZENTACJE', [
     ['avatar3d', '◐', 'Moja postać', 'Wygląd ALTER: cała głowa 3D albo portret; kadr głowa lub z tułowiem.'],
-    ['apihub', '♪', 'Mój głos', 'Twój klon głosu w 17 językach, próbki za zgodą, test serwera.'],
-    ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Profil mimiki.'],
+    ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Kontrola jakości i ruchu.'],
     ['mirror', '◫', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo.'],
-    ['brain', '✦', 'Mój mózg', 'Instrukcje, wersje, modele AI, routing, koszty i limity.'],
-    ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, nauka języków, cele rozwoju, styl myślenia.'],
-    ['memory', '❖', 'Moja pamięć', 'Wszystko, co ustaliliśmy — z datą, źródłem, edycją i usuwaniem.'],
-    ['agent', '⚡', 'Mój agent', 'Plany, kolejka zadań, autonomia 0–10, uprawnienia, dziennik działań.'],
-    ['card', '◇', 'Moja wizytówka', 'Twój przedstawiciel AI dla klientów: zakres informacji, linki z terminem ważności, QR.'],
-    ['instances', '⧉', 'Moje instancje', 'Kilka rozmów naraz w różnych językach — każda osobno, z raportem i stopem.'],
+    ['apihub', '♪', 'Mój głos', 'Twój klon głosu, języki z rzeczywistym testem, próbki za zgodą, serwer głosu.'],
+    ['instances', '⧉', 'Moje instancje', 'Rozmowy naraz w wielu językach — każda z własną kartą sterowania (negocjator).'],
+    ['card', '◇', 'Moja wizytówka', 'Twój przedstawiciel AI dla klientów: zakres informacji, linki z terminem, QR.'],
+    ['video', '▶', 'Wiadomości wideo', 'Twój wizerunek mówiący Twoim głosem — stan modułu.'],
+  ]],
+  ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
-    ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele finansowe — osobno dla każdego projektu.'],
+    ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele — osobno dla każdego projektu.'],
+    ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
+    ['agent', '⚡', 'Mój agent', 'Plany, kolejka zadań, autonomia 0–10, uprawnienia, dziennik działań.'],
     ['health', '♥', 'Dbamy o zdrowie', 'ŻYJEMY 200 LAT: badania, wyniki i trendy, nawyki, posiłki, pytania do lekarza.'],
     ['world', '✧', 'Mój świat', 'Duch i styl, ALTER widzi ekran, poranny briefing, zdjęcia i pływająca głowa.'],
-    ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
     ['integrations', '⇄', 'Integracje', 'Rzeczywisty stan połączeń: modele, głos, wizytówka, urządzenia.'],
-    ['guardian', '⛨', 'Bezpieczeństwo', 'Wyłącznik, blokada, ochrona instrukcji, usuwanie danych biometrycznych i głosu.'],
+  ]],
+  ['CENTRUM STWÓRCY', [
+    ['creator', '⛨', 'Centrum Stwórcy', 'Uprawnienia, blokady integracji, wersje, kopie, eksport, linki, koszty, wyłącznik.'],
+    ['guardian', '🛡', 'Bezpieczeństwo', 'Wyłącznik, blokada, ochrona instrukcji, trwałe usuwanie danych.'],
     ['updates', '↻', 'Aktualizacje', 'Wersja, migracje danych, moduły i powrót do stanu sprzed aktualizacji.'],
     ['settings', '⚙', 'Ustawienia', 'Wygląd (jasny/ciemny), mowa, powiadomienia, kopia danych.'],
+    ['me', '☺', 'Zdjęcia i nagrania', 'Materiały tożsamości, nagrania głosu, pływająca głowa.'],
   ]],
 ];
 function openDrawer() {
@@ -193,6 +212,7 @@ function openDrawer() {
   };
   const dr = h('div', { class: 'drawer' },
     h('div', { class: 'who' }, av, h('div', {}, h('div', { style: 'font-weight:650' }, 'ALTER — mój drugi mózg'), h('div', { class: 'muted' }, `Mózg v${engine.activeBrain().version} · ${MODES[prefs().mode || 'enhanced']?.label} · pamięć: ${store.all('memories').length}`))),
+    h('input', { class: 'drawer-search', placeholder: 'Szukaj funkcji…', oninput: (e) => { const q = e.target.value.toLowerCase(); dr.querySelectorAll('.item').forEach((it) => { it.style.display = !q || it.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }),
     DRAWER.map(([sec, items]) => [sec ? h('div', { class: 'muted', style: 'margin:10px 4px 4px;letter-spacing:1px' }, sec) : null,
       items.filter(([id]) => { const md = moduleForSection(id); return !md || core.isEnabled(md.id); }).map(([id, ic, t, d]) => h('div', { class: 'item', onclick: () => act(id) }, h('div', { class: 'ic' }, ic), h('div', {}, h('div', { style: 'font-weight:600' }, t), h('div', { class: 'd' }, d))))]),
     h('div', { class: 'sep' }),
@@ -200,11 +220,17 @@ function openDrawer() {
     h('div', { class: 'seg', style: 'padding:0 4px' }, Object.entries(MODES).map(([k, v]) => h('button', { class: (prefs().mode || 'enhanced') === k ? 'on' : '', onclick: async () => { await setPrefs({ mode: k }); close(); renderShell(); } }, v.label))));
   document.body.append(back, dr);
 }
-function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; ui.tab = tab; renderShell(); }
+function go(tab) { try { ui.cleanup?.(); } catch { /* brak */ } ui.cleanup = null; ui.tab = tab; if (location.hash.slice(1) !== tab) history.replaceState(null, '', `#${tab}`); renderShell(); }
+// Bezpośrednie linki do ekranów (#brainmap, #memory…) — tylko po odblokowaniu
+window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (store.isUnlocked() && t && t !== ui.tab && SCREENS[t]) go(t); });
 function renderTab() {
   const m = document.getElementById('main');
   m.replaceChildren();
-  ({ talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates })[ui.tab](m);
+  (SCREENS[ui.tab] || renderTalk)(m);
+}
+const SCREENS = {};
+registerScreens();
+function registerScreens() { Object.assign(SCREENS, { talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: renderVideo });
 }
 
 // ---------- ROZMOWA ----------
@@ -226,7 +252,7 @@ function renderTalk(m) {
   micBtn.addEventListener('pointerdown', () => { pressT = setTimeout(() => { pressT = null; toggleHandsFree(); }, 600); });
   micBtn.addEventListener('pointerup', () => { if (pressT) { clearTimeout(pressT); pressT = null; startListening(); } });
   const sendBtn = h('button', { class: 'primary', onclick: submit }, '➤');
-  m.append(h('div', { class: 'talk' }, stage, chatEl, partialEl, h('div', { class: 'inputbar' }, micBtn, ta, sendBtn)));
+  m.append(h('div', { class: 'talk' }, stage, homeStrip(), chatEl, partialEl, h('div', { class: 'inputbar' }, micBtn, ta, sendBtn)));
   ui.avatar?.stop();
   const want3d = prefs().avatarMode === '3d';
   if (want3d && ui.profile && ui.scanImg) {
@@ -405,16 +431,17 @@ function briefingRequest(kind) {
 function renderMemory(m) {
   const q = h('input', { placeholder: 'Szukaj w pamięci…' });
   const list = h('div');
+  const fScope = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Wszystkie obszary pamięci'), Object.entries(brainmap.SCOPES).map(([k, v]) => h('option', { value: k }, v)));
+  const fStatus = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Każdy status'), ['aktywny', 'oczekuje', 'do weryfikacji', 'zastąpiony', 'odrzucony'].map((k) => h('option', { value: k }, k)));
   const draw = () => {
-    const items = store.all('memories');
-    const shown = q.value.trim() ? searchMemories(items, q.value, { limit: 50 }) : items.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+    const shown = brainmap.search(q.value.trim(), { scope: fScope.value, status: fStatus.value });
     list.replaceChildren(...(shown.length ? shown.map(memCard) : [h('div', { class: 'muted' }, 'Brak wpisów.')]));
   };
   const memCard = (x) => h('div', { class: 'card' },
     h('div', { class: 'list-item' }, h('div', { class: 'grow' },
       h('div', {}, h('span', { class: `badge ${x.kind === 'fakt' ? 'green' : x.kind === 'deklaracja' ? 'gold' : x.kind === 'korekta' ? 'red' : 'amber'}` }, MEMORY_KINDS[x.kind] || x.kind), h('span', { class: 'badge' }, x.category), x.status !== 'aktywny' ? h('span', { class: 'badge' }, x.status) : null),
       h('div', { class: 't', style: 'margin-top:6px' }, x.content),
-      h('div', { class: 'muted', style: 'margin-top:4px' }, `${fmtDate(x.created_at)} · źródło: ${x.source || '—'}`))),
+      h('div', { class: 'muted', style: 'margin-top:4px' }, `${fmtDate(x.created_at)} · źródło: ${x.source || '—'} · ${brainmap.SCOPES[brainmap.scopeOf(x)]} · ${x.status || 'aktywny'} · pewność ${Math.round((x.confidence ?? 1) * 100)}% · ${brainmap.originOf(x) === 'AI' ? 'wniosek AI' : 'od Ciebie'}`))),
     h('div', { class: 'small-btns' },
       h('button', { onclick: async () => { const c = prompt('Edytuj wpis:', x.content); if (c) { await store.put('memories', { ...x, content: c }); await store.logEvent('memory.edited', { id: x.id }); draw(); } } }, 'Edytuj'),
       h('button', { onclick: async () => { const k = prompt(`Rodzaj (${Object.keys(MEMORY_KINDS).join(', ')}):`, x.kind); if (k && MEMORY_KINDS[k]) { await store.put('memories', { ...x, kind: k }); draw(); } } }, 'Rodzaj'),
@@ -429,7 +456,8 @@ function renderMemory(m) {
   m.append(
     h('h2', {}, 'Pamięć'),
     h('div', { class: 'muted' }, `${store.all('memories').length} wpisów · trwała, szyfrowana, niezależna od modelu AI`),
-    h('div', { style: 'height:10px' }), q,
+    h('div', { style: 'height:10px' }), q, h('div', { class: 'row', style: 'margin-top:6px' }, fScope, fStatus),
+    h('button', { style: 'margin-top:6px', onclick: () => shareFile(`alter-pamiec-${today()}.json`, JSON.stringify(brainmap.exportMemory({ scope: fScope.value || null }), null, 1)) }, 'Eksportuj pamięć (JSON, bez danych zdrowotnych)'),
     h('h3', {}, 'Dodaj'),
     h('div', { class: 'card' }, content, h('div', { class: 'row', style: 'margin-top:8px' }, cat, kind),
       h('div', { class: 'row', style: 'margin-top:8px' }, h('button', { class: 'primary', onclick: async () => { if (!content.value.trim()) return; await store.put('memories', { content: content.value.trim(), category: cat.value, kind: kind.value, status: 'aktywny', source: 'wpis ręczny' }); content.value = ''; toast('Zapisane.'); draw(); } }, 'Zapisz'),
@@ -1293,7 +1321,10 @@ function instanceCard(x, pkg) {
     const ctrl = new AbortController(); inst.registerAbort(x.id, ctrl);
     try {
       const r = await engine.instanceChat(inst.get(x.id), pkg, t, { signal: ctrl.signal, onDelta: (d, full) => { if (full) b._body.textContent = full; } });
-      b._body.textContent = r.text;
+      b._body.textContent = (r.note ? `[${nego.MODES[r.mode].label} — tylko dla Ciebie]\n` : r.mode === 'przygotowanie' ? '[Szkic do edycji — nie wysyłam]\n' : '') + r.text;
+      if (r.check && !r.check.ok) toast(`Zatrzymane przez kartę: ${r.check.violations.join(', ')} — nie wysyłaj bez poprawki.`);
+      if (r.check?.escalate) toast(`Eskalacja: ${r.check.escalations.join(', ')} — przejmij rozmowę.`);
+      if (r.note) return;
       if (r.conflicts.length) toast(`Konflikt terminu: ${r.conflicts.join(', ')} — zablokowany.`);
       out.replaceChildren(h('div', { class: 'row', style: 'margin-top:6px' },
         h('button', { onclick: async (ev) => { ev.target.disabled = true; try { out.append(h('div', { class: 'card muted', style: 'white-space:pre-wrap' }, `PL: ${await engine.translatePl(r.text)}`)); } catch (er) { toast(er.message); } } }, 'Tłumaczenie PL'),
@@ -1305,6 +1336,8 @@ function instanceCard(x, pkg) {
   return h('div', { class: 'card', style: `border-color:${x.status === 'aktywna' ? '#5b8cff55' : '#444'}` },
     h('div', { class: 'row' }, h('b', { class: 'grow' }, `${LANGS[x.lang]?.flag || ''} ${x.name}`), h('span', { class: `badge ${x.status === 'aktywna' ? 'green' : 'red'}` }, x.status)),
     h('div', { class: 'muted' }, `${x.partner || ''}${x.task ? ` · ${x.task}` : ''}${x.permissions?.book ? ' · terminy: tak' : ''}`),
+    x.escalation ? h('div', { class: 'card', style: 'border-color:#e07a5f' }, h('b', {}, `Do przejęcia: ${(x.escalation.reasons || []).join(', ')}`), h('button', { class: 'shrink', onclick: async () => { await inst.clearEscalation(x.id); renderTab(); } }, 'Przejąłem')) : null,
+    controlCardEditor(x),
     log, x.status === 'aktywna' ? [inp, h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'primary', onclick: sendIt }, 'Odpowiedz jako ALTER'), h('button', { class: 'danger shrink', onclick: async () => { await inst.stop(x.id); renderTab(); } }, 'Stop'))] : h('button', { onclick: async () => { await inst.resume(x.id); renderTab(); } }, 'Wznów'),
     out,
     h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: async (e) => { e.target.disabled = true; try { const r = await engine.instanceReport(inst.get(x.id)); rep.replaceChildren(h('div', { class: 'card', style: 'white-space:pre-wrap' }, `Raport: ${r.messages} wiadomości, terminy: ${r.slots.join(', ') || 'brak'}\n${r.summary || r.last.join('\n')}`)); } catch (er) { toast(er.message); } e.target.disabled = false; } }, 'Raport po polsku'), h('button', { class: 'shrink', onclick: async () => { if (confirm('Usunąć instancję i jej historię?')) { await inst.remove(x.id); renderTab(); } } }, 'Usuń')), rep);
@@ -1473,4 +1506,142 @@ function budgetCard() {
   return sec('💰 Koszty i limity', h('div', {}, `Dziś: ${s.day.toFixed(3)} USD · ten miesiąc: ${s.month.toFixed(3)} USD`), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Po przekroczeniu limitu ALTER nie wywołuje płatnych modeli (0 = bez limitu). Gemini z darmowej puli = 0 USD.'),
     h('div', { class: 'row' }, h('div', {}, h('div', { class: 'muted' }, 'dziennie USD'), d), h('div', {}, h('div', { class: 'muted' }, 'miesięcznie USD'), mo)),
     h('button', { class: 'primary', style: 'margin-top:6px', onclick: async () => { await store.setSetting('budget', { dailyUsd: Number(d.value) || 0, monthlyUsd: Number(mo.value) || 0 }); toast('Limity zapisane.'); } }, 'Zapisz limity'));
+}
+
+// =====================================================================
+// MASTER 1.0 — Start (pulpit), Mój mózg (mapa, obszary, tożsamość), huby, Centrum Stwórcy, negocjator, wideo
+// =====================================================================
+function homeStrip() {
+  const d = dashboard();
+  const box = h('div', { class: 'homestrip' });
+  const row = (x) => h('div', { class: `hs-row${x.urgent ? ' urgent' : ''}`, onclick: () => go(x.go) }, h('b', {}, x.t), x.d ? h('div', { class: 'muted' }, x.d) : null);
+  const grp = (title, items, empty) => h('details', { class: 'hs-grp', ...(title.startsWith('Co wymaga') && items.length ? { open: true } : {}) }, h('summary', {}, `${title} (${items.length})`), items.length ? items.map(row) : h('div', { class: 'muted', style: 'padding:4px 2px' }, empty));
+  box.append(grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'),
+    h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setPrefs({ killSwitch: on }); if (on) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));
+  return box;
+}
+
+// ---------- Mój mózg: interaktywna mapa ----------
+function renderBrainMap(m) {
+  const cov = brainmap.coverage();
+  const node = (a) => h('button', { class: `bnode ${a.active ? 'has' : 'empty'}${a.locked ? ' locked' : ''}`, onclick: () => { ui.area = a.id; go('area'); } },
+    h('div', { class: 'bn-l' }, a.label), h('div', { class: 'bn-n' }, `${a.active} elem.${a.sources ? ` · ${a.sources} źr.` : ''}`), a.pending ? h('span', { class: 'bn-p' }, `${a.pending} czeka`) : null, a.locked ? h('span', { class: 'bn-lock' }, '🔒') : null);
+  const pend = brainmap.pendingAll();
+  const tot = cov.reduce((x, a) => x + a.active, 0);
+  const addIn = h('textarea', { placeholder: 'Nowa wiedza, np. „Negocjuję tylko z osobą, która ma decyzję zakupową”', style: 'min-height:56px' });
+  const kt = h('select', {}, Object.entries(brainmap.KTYPES).map(([k, v]) => h('option', { value: k }, v)));
+  const ar = h('select', {}, h('option', { value: '' }, 'Obszar: dobierz automatycznie'), brainmap.AREAS.filter((a) => !a.locked).map((a) => h('option', { value: a.id }, a.label)));
+  const learnOut = h('div');
+  m.append(h('h2', {}, 'Mój mózg'),
+    h('div', { class: 'muted' }, `${tot} zatwierdzonych elementów w 15 obszarach · ${pend.length} czeka na Twoją decyzję. Liczby pochodzą z danych — to wiedza i instrukcje ALTER, a nie trening modelu AI.`),
+    h('div', { class: 'brainmap' }, h('div', { class: 'hemi' }, h('div', { class: 'muted hemi-t' }, 'Ty: osoba, styl, relacje'), cov.filter((a) => a.side === 'P').map(node)), h('div', { class: 'hemi' }, h('div', { class: 'muted hemi-t' }, 'Ty: wiedza, decyzje, zasady'), cov.filter((a) => a.side === 'L').map(node))),
+    pend.length ? sec(`⏳ Czeka na zatwierdzenie (${pend.length})`, pend.slice(0, 6).map((x) => pendingCard(x))) : null,
+    sec('➕ Dodaj element do mózgu', h('div', { class: 'muted', style: 'margin-bottom:4px' }, 'Jako Twoja deklaracja trafia od razu do mózgu (z wersją do cofnięcia). Wybierz, czym jest: fakt, preferencja, zasada, wspomnienie, umiejętność, instrukcja działania czy dokument źródłowy.'), addIn, h('div', { class: 'row', style: 'margin-top:6px' }, kt, ar),
+      h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { const el = await brainmap.addElement({ content: addIn.value, ktype: kt.value, area: ar.value || null }); toast(`Dodane do obszaru „${brainmap.area(el.area).label}”.${el.conflict_with ? ' Uwaga: sprzeczne z wcześniejszym wpisem — sprawdź w obszarze.' : ''}`); renderTab(); } catch (e) { toast(e.message); } } }, 'Dodaj')),
+    sec('🎓 Czego nauczyłem się z naszych rozmów', h('div', { class: 'muted' }, 'Przeanalizuję Twoje wypowiedzi i zaproponuję elementy do mózgu. Nic nie wejdzie bez Twojego zatwierdzenia.'),
+      h('button', { style: 'margin-top:6px', onclick: async (e) => { e.target.disabled = true; learnOut.textContent = 'Analizuję…'; try { const r = await engine.sessionLearning(); learnOut.replaceChildren(h('div', { class: 'card' }, h('b', {}, 'Jak Cię zrozumiałem'), h('div', {}, r.understood || '—'), h('div', { class: 'muted' }, `Propozycje: ${r.items.length} — poniżej, do zatwierdzenia.`))); setTimeout(renderTab, 1200); } catch (er) { learnOut.textContent = er.code === 'NO_KEYS' ? 'Wymaga klucza modelu (Silnik AI i modele).' : er.message; } e.target.disabled = false; } }, 'Podsumuj naukę z rozmów'), learnOut));
+}
+
+function pendingCard(x) {
+  const out = h('div');
+  const mv = h('select', {}, brainmap.AREAS.filter((a) => !a.locked).map((a) => h('option', { value: a.id, ...(a.id === brainmap.areaOf(x) ? { selected: true } : {}) }, a.label)));
+  const conflict = x.conflict_with ? store.get('memories', x.conflict_with) : null;
+  return h('div', { class: 'card', style: 'border-color:#d9a44166' },
+    h('div', { class: 'muted' }, `NOWY ELEMENT MÓZGU · ${brainmap.KTYPES[x.ktype] || x.kind} · ${brainmap.originOf(x) === 'AI' ? 'wniosek AI' : 'od Ciebie'}`),
+    h('div', { style: 'font-weight:600;margin:4px 0' }, x.content),
+    h('div', { class: 'muted' }, `Obszar: ${brainmap.area(brainmap.areaOf(x))?.label} · Źródło: ${x.source || '—'}`),
+    h('div', { class: 'muted' }, `Wpływ: ${x.impact || brainmap.impactOf(x)}`),
+    conflict ? h('div', { class: 'muted', style: 'color:#f0a070' }, `Sprzeczne z (${String(conflict.created_at).slice(0, 10)}): „${conflict.content}” — po zatwierdzeniu stary wpis zostanie zastąpiony.`) : null,
+    h('div', { class: 'row', style: 'margin-top:6px;flex-wrap:wrap' },
+      h('button', { class: 'primary', onclick: async () => { await brainmap.approve(x.id); toast('Zatwierdzone.'); renderTab(); } }, 'Zatwierdź'),
+      h('button', { onclick: async () => { const c = prompt('Popraw treść:', x.content); if (c) { await brainmap.editElement(x.id, { content: c }); renderTab(); } } }, 'Edytuj'),
+      h('button', { class: 'danger', onclick: async () => { await brainmap.reject(x.id); renderTab(); } }, 'Odrzuć'),
+      h('button', { onclick: async (e) => { e.target.disabled = true; out.textContent = 'Testuję na przykładowej rozmowie…'; try { const r = await engine.simulateElement(x.id, 'Klient pyta: „Czy może Pan dać 15% rabatu, jeśli zamówimy dziś?”'); out.replaceChildren(h('div', { class: 'card' }, h('b', {}, 'Bez tego elementu:'), h('div', { class: 'muted', style: 'white-space:pre-wrap' }, r.before), h('b', {}, 'Z tym elementem:'), h('div', { style: 'white-space:pre-wrap' }, r.after))); } catch (er) { out.textContent = er.code === 'NO_KEYS' ? 'Test wymaga klucza modelu.' : er.message; } e.target.disabled = false; } }, 'Przetestuj')),
+    h('div', { class: 'row', style: 'margin-top:6px' }, mv, h('button', { class: 'shrink', onclick: async () => { try { await brainmap.moveTo(x.id, mv.value); renderTab(); } catch (e) { toast(e.message); } } }, 'Przenieś')), out);
+}
+
+// ---------- obszar mózgu: 10 elementów ----------
+function renderArea(m) {
+  const a = brainmap.area(ui.area) || brainmap.AREAS[0];
+  const c = brainmap.areaContent(a.id);
+  const special = [];
+  if (a.id === 'bezpieczenstwo') special.push(sec('Zasady nienaruszalne (rdzeń)', LOCKED_CORE.split('\n').filter((l) => l.trim()).map((r) => h('div', { class: 'list-item muted' }, r)), h('div', { class: 'muted' }, 'Tych zasad nie zmienia nikt: ani AI, ani import, ani Ty z poziomu rozmowy.')));
+  if (a.id === 'uprawnienia') special.push(sec('Aktualne uprawnienia agenta', h('div', {}, `Autonomia: ${agent.autonomy()}/10`), Object.entries(agent.permissions()).filter(([k]) => agent.ACTION_TYPES[k]).map(([k, v]) => h('div', { class: 'muted' }, `${v ? '✓' : '✗'} ${agent.ACTION_TYPES[k].label}`)), h('button', { style: 'margin-top:6px', onclick: () => go('creator') }, 'Zmień w Centrum Stwórcy →')));
+  if (a.id === 'komunikacja' && learning.styleForPrompt()) special.push(sec('Zatwierdzony styl (Lustro osobowości)', h('div', { style: 'white-space:pre-wrap' }, learning.styleForPrompt())));
+  if (a.id === 'tozsamosc') special.push(h('button', { class: 'primary', style: 'width:100%;margin-bottom:8px', onclick: () => go('identity') }, 'Otwórz pełny profil tożsamości →'));
+  const v = c.history;
+  m.append(h('button', { class: 'shrink', onclick: () => go('brainmap') }, '← Mapa mózgu'), h('h2', {}, a.label),
+    sec('1. Za co odpowiada', h('div', {}, a.role)),
+    ...special,
+    sec(`2. Jaką wiedzę zawiera (${c.active.length})`, c.active.length ? c.active.slice(0, 30).map((x) => h('div', { class: 'list-item' }, h('div', {}, x.content), h('div', { class: 'muted' }, `${brainmap.KTYPES[x.ktype] || x.kind} · ${brainmap.originOf(x) === 'AI' ? 'wniosek AI (zatwierdzony)' : 'od Ciebie'} · dostęp: ${brainmap.ACCESS[brainmap.accessOf(x)]}`))) : h('div', { class: 'muted' }, a.locked ? 'Poza rdzeniem — brak dodatkowych wpisów.' : 'Pusto. Dodaj wiedzę na mapie mózgu albo przejdź naukę w „Uczmy się razem”.')),
+    sec('3. Skąd pochodzi wiedza', Object.keys(c.sources).length ? Object.entries(c.sources).map(([k, n]) => h('div', { class: 'muted' }, `${k}: ${n}`)) : h('div', { class: 'muted' }, 'Brak źródeł.'), h('div', { class: 'muted' }, `Od Ciebie: ${c.byOrigin.owner} · wnioski AI zatwierdzone przez Ciebie: ${c.byOrigin.ai}`)),
+    sec('4. Czego ostatnio się nauczył', c.recent.length ? c.recent.map((x) => h('div', { class: 'muted' }, `${String(x.approved_at || x.created_at).slice(0, 10)} — ${x.content}`)) : h('div', { class: 'muted' }, 'Jeszcze nic.')),
+    sec('5. Jak wykorzystuje tę wiedzę', h('div', {}, a.use), h('div', { class: 'muted' }, `Mózg prywatny: tak · reprezentacje biznesowe: tylko elementy z dostępem „${brainmap.ACCESS.biznesowe}” · publiczna wizytówka: tylko pakiet zatwierdzony w „Moja wizytówka”.`)),
+    sec(`6. Co oczekuje na zatwierdzenie (${c.pending.length})`, c.pending.length ? c.pending.map(pendingCard) : h('div', { class: 'muted' }, 'Nic nie czeka.')),
+    sec('7. Co możesz zmienić', a.locked ? h('div', { class: 'muted' }, 'Ten obszar zmieniasz tylko w Centrum Stwórcy (uprawnienia) — AI i importowane dokumenty nie mają tu dostępu.') : h('div', { class: 'muted' }, 'Każdy element: edycja, zmiana dostępu (niżej), przeniesienie, usunięcie w „Moja pamięć”. Nowy element — na mapie mózgu.')),
+    sec(`8. Historia zmian (${v.length})`, v.length ? v.slice(-12).reverse().map((x) => h('div', { class: 'muted' }, `v${x.v} · ${String(x.at).slice(0, 16).replace('T', ' ')} · ${x.action}${x.undone ? ' (cofnięte)' : ''}${x.after ? ` — ${String(x.after).slice(0, 80)}` : ''}`)) : h('div', { class: 'muted' }, 'Brak zmian.')),
+    sec('9. Cofnij zmianę', h('button', { disabled: !v.some((x) => !x.undone) || undefined, onclick: async () => { try { const r = await brainmap.undo(a.id); toast(`Cofnięto: ${r.action}.`); renderTab(); } catch (e) { toast(e.message); } } }, 'Cofnij ostatnią zmianę w tym obszarze')),
+    sec('10. Prywatność i dostęp', h('div', { class: 'muted', style: 'margin-bottom:6px' }, `Domyślnie: ${brainmap.ACCESS[a.access]}.`), c.active.slice(0, 15).map((x) => { const sel = h('select', {}, Object.entries(brainmap.ACCESS).map(([k, l]) => h('option', { value: k, ...(brainmap.accessOf(x) === k ? { selected: true } : {}) }, l))); sel.onchange = async () => { await brainmap.editElement(x.id, { access: sel.value }); toast('Dostęp zmieniony.'); }; return h('div', { class: 'list-item' }, h('div', { class: 'muted' }, x.content.slice(0, 90)), sel); })));
+}
+
+// ---------- Moja tożsamość (moduł 03) ----------
+function renderIdentity(m) {
+  const all = store.all('memories').filter((x) => brainmap.areaOf(x) === 'tozsamosc' || x.trait);
+  const trait = h('select', {}, brainmap.IDENTITY_TRAITS.map((t) => h('option', { value: t }, t)));
+  const txt = h('textarea', { placeholder: 'Opisz siebie w tym punkcie (Twoimi słowami)', style: 'min-height:56px' });
+  m.append(h('h2', {}, 'Moja tożsamość'),
+    h('div', { class: 'muted' }, 'Rozróżniam to, co sam o sobie mówisz, od wniosków AI. Wnioski AI nigdy nie stają się Twoimi cechami bez Twojego zatwierdzenia. Religię i przekonania podajesz tylko, jeśli chcesz.'),
+    sec('➕ Powiedz mi o sobie', trait, h('div', { style: 'height:6px' }), txt, h('button', { class: 'primary', style: 'margin-top:6px;width:100%', onclick: async () => { try { await brainmap.addElement({ content: txt.value, ktype: 'zasada', area: ['charakter', 'temperament', 'reakcje na konflikty'].includes(trait.value) ? 'osobowosc' : ['wartości moralne', 'przekonania', 'religia (opcjonalnie)', 'granice zachowania'].includes(trait.value) ? 'wartosci' : trait.value === 'zasady komunikacji' ? 'komunikacja' : trait.value === 'podejście do ryzyka' ? 'decyzje' : 'tozsamosc', trait: trait.value }); renderTab(); } catch (e) { toast(e.message); } } }, 'Zapisz jako moją deklarację')),
+    brainmap.IDENTITY_TRAITS.map((t) => { const xs = all.filter((x) => x.trait === t && x.status !== 'odrzucony'); return xs.length ? sec(t, xs.map((x) => x.status === 'oczekuje' ? pendingCard(x) : h('div', { class: 'list-item' }, h('div', {}, x.content), h('div', { class: 'muted' }, `${brainmap.originOf(x) === 'AI' ? 'wniosek AI — zatwierdzony' : 'Twoja deklaracja'} · ${String(x.created_at).slice(0, 10)}`)))) : null; }),
+    h('div', { class: 'muted' }, 'Pusto w którymś punkcie? Nauka „Naucz mnie siebie” (Uczmy się razem) przeprowadzi z Tobą wywiad.'));
+}
+
+// ---------- huby sekcji ----------
+const hubFromDrawer = (secName, title, desc) => (m) => { const s = DRAWER.find(([x]) => x === secName); m.append(h('h2', {}, title), h('div', { class: 'muted', style: 'margin-bottom:8px' }, desc), (s?.[1] || []).filter(([id]) => { const md = moduleForSection(id); return !md || core.isEnabled(md.id); }).map(([id, ic, t, d]) => hubItem(ic, t, d, () => (id === 'converse' ? (go('talk'), setTimeout(() => { if (!ui.handsFree) toggleHandsFree(); }, 300)) : go(id))))); };
+function renderReps(m) { hubFromDrawer('MOJE REPREZENTACJE', 'Moje reprezentacje', 'Twój wygląd, głos i wszyscy Twoi cyfrowi przedstawiciele.')(m); const act = store.all('instances').filter((i) => i.status === 'aktywna').length; m.prepend(h('div', { class: 'card' }, `Aktywne rozmowy: ${act} · do przejęcia: ${store.all('instances').filter((i) => i.escalation).length}`)); }
+function renderWork(m) { hubFromDrawer('MOJA PRACA', 'Moja praca', 'Biznes, finanse, zadania, agent, zdrowie i integracje.')(m); }
+
+// ---------- Centrum Stwórcy (moduł 20) ----------
+function renderCreator(m) {
+  const p = prefs(); const bl = engine.blocked();
+  const integ = [['gemini', 'Google Gemini'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic Claude'], ['local', 'Model lokalny'], ['voice', 'Serwer głosu']];
+  const blocks = integ.map(([k, l]) => { const cb = h('input', { type: 'checkbox', style: 'width:auto', ...(bl[k] ? { checked: true } : {}) }); cb.onchange = async () => { if (!(await pinGate('PIN — blokada integracji'))) { cb.checked = !cb.checked; return; } await store.setSetting('blockedIntegrations', { ...engine.blocked(), [k]: cb.checked }); await store.logEvent('creator.integration_block', { id: k, blocked: cb.checked }); toast(`${l}: ${cb.checked ? 'zablokowana' : 'odblokowana'}.`); }; return h('label', { class: 'row list-item' }, cb, h('span', { class: 'grow' }, `Zablokuj: ${l}`)); });
+  const links = (cardM.card().links || []);
+  const brains = store.all('brains').sort((a, b) => b.version - a.version);
+  const areaChanges = brainmap.AREAS.map((a) => [a, brainmap.versions(a.id).filter((x) => !x.undone)]).filter(([, v]) => v.length);
+  m.append(h('h2', {}, 'Centrum Stwórcy'), h('div', { class: 'muted' }, 'Twoja nadrzędna rola. Żaden agent, model AI ani importowany dokument nie zmienia tych ustawień — tylko Ty, z PIN-em.'),
+    sec('⏻ Globalny wyłącznik', h('button', { class: p.killSwitch ? 'primary' : 'danger', style: 'width:100%', onclick: async () => { const on = !p.killSwitch; await setPrefs({ killSwitch: on }); if (on) { await voice.stopAll(); await inst.stopAll(); setHandsFree(false); await floating.hide(); } await store.logEvent('security.kill_switch', { on, from: 'creator' }); renderTab(); } }, p.killSwitch ? 'Włącz aktywność ALTER' : 'Zatrzymaj całą aktywność')),
+    sec('🔐 Uprawnienia i agenci', h('div', {}, `Autonomia agenta: ${agent.autonomy()}/10 · aktywne instancje: ${store.all('instances').filter((i) => i.status === 'aktywna').length}`), h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: () => go('agent') }, 'Uprawnienia i autonomia →'), h('button', { onclick: () => go('instances') }, 'Instancje →'))),
+    sec('⛔ Blokowanie integracji', h('div', { class: 'muted', style: 'margin-bottom:4px' }, 'Zablokowana integracja nie jest używana, nawet jeśli ma klucz.'), blocks),
+    sec('🔗 Linki publiczne wizytówki', links.length ? links.map((l) => h('div', { class: 'row list-item' }, h('span', { class: 'grow' }, `${l.label} · ${cardM.linkStatus(l)}`), l.revoked ? null : h('button', { class: 'shrink danger', onclick: async () => { const c = cardM.card(); c.links = c.links.map((x) => (x.id === l.id ? { ...x, revoked: true } : x)); await cardM.saveCard(c); toast('Link unieważniony — wyeksportuj pakiet do serwera.'); renderTab(); } }, 'Unieważnij'))) : h('div', { class: 'muted' }, 'Brak linków.'), h('button', { style: 'margin-top:6px', onclick: () => go('card') }, 'Nowy link i pakiet →')),
+    sec('🧠 Wersje mózgu i cofanie zmian', h('div', { class: 'muted' }, `Wersje instrukcji: ${brains.length} (aktywna v${engine.activeBrain().version}) · obszary ze zmianami: ${areaChanges.length}`), areaChanges.slice(0, 8).map(([a, v]) => h('div', { class: 'row list-item' }, h('span', { class: 'grow' }, `${a.label}: ${v.length} zmian`), h('button', { class: 'shrink', onclick: async () => { try { const r = await brainmap.undo(a.id); toast(`Cofnięto: ${r.action}`); renderTab(); } catch (e) { toast(e.message); } } }, 'Cofnij ostatnią'))), h('button', { style: 'margin-top:6px', onclick: () => go('brain') }, 'Wersje instrukcji →')),
+    sec('💾 Kopie, odzyskiwanie, eksport', h('div', { class: 'row' }, h('button', { onclick: () => go('settings') }, 'Kopia / przywracanie →'), h('button', { onclick: () => shareFile(`alter-pamiec-${today()}.json`, JSON.stringify(brainmap.exportMemory(), null, 1)) }, 'Eksport pamięci'))),
+    budgetCard(),
+    sec('🗑 Trwałe usuwanie i rejestr działań', h('div', { class: 'muted' }, `Zdarzeń w rejestrze: ${store.all('events').length}`), h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: () => go('guardian') }, 'Usuwanie danych →'), h('button', { onclick: () => shareFile(`alter-rejestr-${today()}.json`, JSON.stringify(store.all('events').slice(-2000), null, 1)) }, 'Eksport rejestru'))));
+}
+
+// ---------- Wiadomości wideo (moduł 14) — stan rzeczywisty ----------
+function renderVideo(m) {
+  m.append(h('h2', {}, 'Wiadomości wideo'), sec('Stan modułu: NIE ROZPOCZĘTO', h('div', {}, 'Gotowe składniki: Twoja postać 3D ze skanu, ruch ust według głosek (wizemy), Twój klon głosu przez serwer głosu.'), h('div', { class: 'muted', style: 'margin-top:6px' }, 'Brakuje: nagrywania animacji postaci zsynchronizowanej z wygenerowanym głosem do pliku wideo, podglądu przed wysłaniem, historii nagrań i oznaczenia „cyfrowa reprezentacja AI” w nagraniu. Nie pokazuję tu przycisków, które by nie działały.')), hubItem('◐', 'Moja postać', 'Podgląd postaci 3D', () => go('avatar3d')), hubItem('♪', 'Mój głos', 'Test głosu w wybranym języku', () => go('apihub')));
+}
+
+// ---------- Negocjator: karta sterowania rozmową ----------
+function controlCardEditor(x) {
+  const c = nego.normalizeCard(x.control || {});
+  const f = {};
+  const field = (k, ph, type = 'text') => (f[k] = h(type === 'area' ? 'textarea' : 'input', { placeholder: ph, ...(type === 'area' ? {} : { value: c[k] ?? '' }), ...(type === 'area' ? { style: 'min-height:44px' } : {}) }, type === 'area' ? (c[k] || '') : null));
+  const range = (k) => (f[k] = h('input', { type: 'range', min: 0, max: 10, value: c[k] }));
+  f.mode = h('select', {}, Object.entries(nego.MODES).map(([k, v]) => h('option', { value: k, ...(c.mode === k ? { selected: true } : {}) }, v.label)));
+  f.style = h('select', {}, nego.STYLES.map((st) => h('option', { value: st, ...(c.style === st ? { selected: true } : {}) }, st)));
+  f.priority = h('select', {}, ['niski', 'średni', 'wysoki', 'krytyczny'].map((st) => h('option', { value: st, ...(c.priority === st ? { selected: true } : {}) }, st)));
+  const modeDesc = h('div', { class: 'muted' }, nego.MODES[c.mode].desc); f.mode.onchange = () => { modeDesc.textContent = nego.MODES[f.mode.value].desc; };
+  const lab = (t, el) => h('div', { style: 'margin-top:6px' }, h('div', { class: 'muted' }, t), el);
+  return h('details', { class: 'card' }, h('summary', {}, `🎛 Karta sterowania rozmową (${nego.MODES[c.mode].label})`),
+    lab('Tryb', f.mode), modeDesc, lab('Rozmówca', field('partner', 'np. Lothar, kupiec Netto DE')), lab('Cel rozmowy', field('goal', 'np. umówić prezentację próbek')), lab('Oczekiwany rezultat', field('expected', 'np. termin spotkania')),
+    h('div', { class: 'row' }, lab('Priorytet', f.priority), lab('Styl', f.style)), lab('Stanowczość (0–10)', range('firmness')), lab('Inicjatywa — przejmowanie kontroli (0–10)', range('initiative')),
+    lab('Dopuszczalne ustępstwa', field('concessions', 'np. darmowa dostawa przy 2 paletach', 'area')), lab('Zakazane tematy', field('forbidden', 'po przecinku')),
+    h('div', { class: 'row' }, lab('Cena min.', field('priceMin', 'np. 9.50')), lab('Cena maks.', field('priceMax', '')), lab('Waluta', field('currency', 'EUR'))),
+    lab('Poufne (nigdy nie ujawniać)', field('confidential', '', 'area')), lab('Co rozmówca może dostać', field('shareable', 'np. katalog, cennik hurtowy', 'area')),
+    lab('Warunki eskalacji (słowa)', field('escalate', '', 'area')), lab('Kiedy przekazać rozmowę mnie', field('handover', '')),
+    h('button', { class: 'primary', style: 'margin-top:8px;width:100%', onclick: async () => { const out = {}; for (const [k, el] of Object.entries(f)) out[k] = el.value; await inst.setControl(x.id, nego.normalizeCard(out)); toast('Karta zapisana.'); renderTab(); } }, 'Zapisz kartę'));
 }

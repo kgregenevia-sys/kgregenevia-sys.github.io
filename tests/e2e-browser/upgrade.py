@@ -21,7 +21,7 @@ async def main():
             await (await fc.value).set_files("/tmp/alter-pre-migration.json")
             await page.wait_for_selector("header.top", timeout=30000); await page.wait_for_timeout(800)
         async def say(t):
-            await page.click("nav.tabs >> text=Rozmowa"); await page.fill(".inputbar textarea", t); await page.click(".inputbar button.primary"); await page.wait_for_timeout(1200)
+            await page.click("nav.tabs >> text=Start" if STEP == "new-check" else "nav.tabs >> text=Rozmowa"); await page.fill(".inputbar textarea", t); await page.click(".inputbar button.primary"); await page.wait_for_timeout(1200)
             return await page.eval_on_selector_all(".msg.assistant", "els => els[els.length-1].innerText")
         if STEP == "old-create":
             await page.fill("input[placeholder='••••']", "2468"); await page.fill("input[placeholder='powtórz']", "2468")
@@ -39,7 +39,7 @@ async def main():
             if STEP == "new-check":
                 await drawer("Moja pamięć"); t = await page.inner_text("main")
                 check("1.0: pamięć z 0.4.0 zachowana", "ABC123" in t)
-                await page.click("nav.tabs >> text=Zadania"); check("1.0: zadanie z 0.4.0 zachowane", "XYZ789" in await page.inner_text("main"))
+                await page.evaluate("location.hash='#tasks'"); await page.wait_for_timeout(400); check("1.0: zadanie z 0.4.0 zachowane", "XYZ789" in await page.inner_text("main"))
                 await drawer("Aktualizacje"); t = await page.inner_text("main")
                 check("1.0: migracja schematu 1 → 2 zapisana, migawka dostępna", "schemat danych 2" in t and "1 → 2" in t and "Kopia sprzed aktualizacji" in t, t[:160].replace("\n", " "))
                 await drawer("Mój agent"); t = await page.inner_text("main")

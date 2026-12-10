@@ -2,7 +2,8 @@
 
 ## Warstwy
 ```
-UI (src/main.js, styles.css)  — 20 sekcji panelu, ekrany modułów, motyw jasny/ciemny
+UI (src/main.js, styles.css)  — 5 sekcji (Start, Mój mózg, Moje reprezentacje, Moja praca, Centrum Stwórcy) + wyszukiwarka,
+                                adresy ekranów (#brainmap…), motyw jasny/ciemny
    │ korzysta wyłącznie z usług rdzenia i modułów
 ALTER CORE (src/core.js)      — rejestr modułów (wersja, interfejs API 1.0, kolekcje, uprawnienia, flaga),
                                 szyna zdarzeń, flagi funkcji, migracje danych z migawką i rollbackiem
@@ -10,6 +11,8 @@ Usługi wspólne                — store.js (IndexedDB + AES-GCM, klucz z PIN-u
                                 maskowanie sekretów), apihub.js (rejestr silników), lang.js, visemes.js, emotion.js
 Moduły                        — engine.js (mózg: routing, fallback, limity kosztów, polecenia pamięci, plany, instancje),
                                 providers.js (adaptery: Gemini, OpenAI, Anthropic, lokalny OpenAI-compatible),
+                                brainmap.js (mapa mózgu: 15 obszarów, typy wiedzy, zakresy pamięci, cykl zatwierdzania z wersjami i cofaniem),
+                                negotiator.js (karta sterowania rozmową, 5 trybów, kontrola odpowiedzi, eskalacja), home.js (pulpit),
                                 memory.js, learning.js, agent.js (autonomia, kolejka, plany), card.js, instances.js,
                                 business.js, health.js, scanner.js, face3d.js, avatar.js, voice.js, identity.js, notify.js
 Natywne (Android)             — FloatingHumanPlugin/Service, ScreenAwarenessService
@@ -41,3 +44,20 @@ Pakiet wizytówki (`alter-card/1`) powstaje z białej listy pól i jest blokowan
 AR/VR i wideo — postać jest niezależna od ekranu (klasa awatara + wizemy + emocje); inteligentny dom i urządzenia ubieralne —
 nowy typ działania agenta lub moduł z własną kolekcją; agenci specjalistyczni — nowy moduł korzystający z `callWithFallback`;
 prywatna synchronizacja — format kopii `ALTER AI / format 1` (zaszyfrowany) jest kontraktem wymiany danych.
+
+## Mapa mózgu (brainmap.js)
+Element mózgu = wpis w `memories` z polami: `area` (jeden z 15 obszarów), `ktype` (fakt, preferencja, zasada, wspomnienie,
+umiejętność, instrukcja, dokument źródłowy), `origin` (właściciel / AI / import), `scope` (8 zakresów), `access` (prywatny,
+biznesowe, publiczny), `status` (oczekuje, aktywny, odrzucony, zastąpiony, do weryfikacji), `conflict_with`, `impact`.
+Wpis właściciela jest aktywny od razu; wniosek AI i import zawsze `oczekuje`. Obszary Bezpieczeństwo i Uprawnienia są
+zablokowane dla AI i importu. Każda zmiana (dodanie, zatwierdzenie, odrzucenie, edycja, przeniesienie) trafia do historii
+obszaru (`settings.areaVersions`) i da się ją cofnąć. Mózg prywatny czyta `usableForPrivate`, mózg biznesowy instancji —
+wyłącznie `usableForBusiness` (aktywne, biznesowe/publiczne, bez zakresów poufna/zdrowotna/osobista).
+Zmiana wiedzy i instrukcji nie jest treningiem modelu AI — model pozostaje ten sam, zmienia się to, co dostaje w kontekście.
+
+## Negocjator (negotiator.js)
+Karta sterowania na instancji (`instances.control`): cel, oczekiwany wynik, priorytet, styl, stanowczość, inicjatywa, ustępstwa,
+zakazane tematy, widełki cen, informacje poufne i jawne, warunki eskalacji, tryb. Karta jest dołączana do mózgu instancji, a każda
+odpowiedź przechodzi `checkReply` (cena poza widełkami, temat zakazany, dane poufne, zobowiązania) przed pokazaniem. Wykrycie
+warunku eskalacji ustawia flagę na instancji i wpis „Rozmowy do przejęcia” na pulpicie. Tryby obserwator i doradca nie tworzą
+żadnej treści dla rozmówcy; przygotowanie tworzy szkic do edycji; autonomia działa tylko w kanale linku wizytówki.

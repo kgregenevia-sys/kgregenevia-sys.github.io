@@ -1,4 +1,4 @@
-# ALTER AI 1.0.0-rc.1 — raport bezpieczeństwa
+# ALTER AI 1.0.0-rc.2 — raport bezpieczeństwa
 
 | Obszar | Rozwiązanie | Weryfikacja |
 |---|---|---|
@@ -22,3 +22,10 @@ Wynik skanu `dist/` i APK pod kątem wzorców kluczy (AIza…, sk-…, ghp_…, 
 - Klucze modeli są używane bezpośrednio z telefonu (brak własnego pośrednika) — limity kosztów ograniczają skutki wycieku.
 - Serwer głosu: token przesyłany w nagłówku — używać wyłącznie HTTPS.
 - Licencja XTTS-v2 jest niekomercyjna — przed komercjalizacją wymiana silnika głosu.
+
+## Zmiany w 1.0.0-rc.2
+- Wnioski AI i importy nigdy nie zmieniają mózgu bez zatwierdzenia; obszary Bezpieczeństwo i Uprawnienia są dla nich zablokowane (test brain-10).
+- Blokada integracji w Centrum Stwórcy (z PIN-em) obejmuje także preferowanego dostawcę — wykryty i naprawiony błąd obejścia (test v11).
+- Mózg biznesowy instancji dostaje tylko zatwierdzoną wiedzę biznesową/publiczną; tożsamość, zdrowie, wpisy osobiste i poufne — nie (test v11).
+- Negocjator zatrzymuje odpowiedź z ceną poza widełkami, tematem zakazanym, danymi poufnymi lub zobowiązaniem i eskaluje do właściciela.
+- Testy kamery czytają prywatne nagranie twarzy ze zmiennej `ALTER_FAKECAM`; w repozytorium nie ma ścieżki ani pliku.

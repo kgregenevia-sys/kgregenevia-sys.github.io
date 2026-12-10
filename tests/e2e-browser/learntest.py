@@ -1,11 +1,13 @@
-import asyncio
+import asyncio, os, sys
+CAM = os.environ.get("ALTER_FAKECAM", "")  # prywatne nagranie twarzy — poza repozytorium
+if not CAM or not os.path.exists(CAM): sys.exit("ZABLOKOWANE: ustaw ALTER_FAKECAM=<ścieżka do prywatnego pliku .y4m>")
 from playwright.async_api import async_playwright
 R=[]
 def check(n, ok, d=""): R.append(ok); print(("PASS " if ok else "FAIL ")+n+(f" — {d}" if d else ""))
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader",
-            "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=FAKECAM_Y4M_PATH"])
+            "--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream","--use-file-for-fake-video-capture=" + CAM])
         page = await (await b.new_context(viewport={"width":412,"height":880}, permissions=["camera"])).new_page()
         errs=[]; page.on("pageerror", lambda e: errs.append(str(e)))
         await page.goto("http://localhost:4173/")
@@ -38,7 +40,7 @@ async def main():
         n = await page.locator("main label.card").count()
         check("wklejona wiedza → lista do zaznaczenia", n >= 2, f"{n} pozycji")
         await page.click("text=Zapisz zaznaczone"); await page.wait_for_timeout(600)
-        await page.click("nav.tabs >> text=Pamięć"); await page.wait_for_timeout(300)
+        await page.evaluate("location.hash='#memory'"); await page.wait_for_timeout(400); await page.wait_for_timeout(300)
         t = await page.inner_text("main")
         check("zapisane jako niezweryfikowane", "Niezweryfikowane" in t and "1000 ton" in t)
         await page.click("header.top .burger"); await page.click(".drawer .item >> text=Lustro na żywo"); await page.wait_for_timeout(300)

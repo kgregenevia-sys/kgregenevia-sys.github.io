@@ -7,6 +7,8 @@ import * as store from './store.js';
 export const list = () => store.all('instances').sort((a, b) => a.created_at.localeCompare(b.created_at));
 export const get = (id) => store.get('instances', id);
 export const messages = (id) => store.all('sessions').filter((m) => m.instance_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+export async function setControl(id, control) { const i = get(id); if (!i) throw new Error('Brak instancji.'); const r = await store.put('instances', { ...i, control, control_v: (i.control_v || 0) + 1 }); await store.logEvent('negotiator.card_saved', { id, v: r.control_v }); return r; }
+export async function clearEscalation(id) { const i = get(id); if (i) await store.put('instances', { ...i, escalation: null }); }
 
 export async function create({ name, lang = 'en', task = '', partner = '', canBook = false }) {
   if (!String(name || '').trim()) throw new Error('Nazwij instancję (np. „Lothar — DE”).');

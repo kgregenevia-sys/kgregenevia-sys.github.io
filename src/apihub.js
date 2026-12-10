@@ -37,6 +37,7 @@ export const activeEngine = (type) => hub().active[type];
 
 // ---------- ALTER Voice Server (Twój klon głosu) ----------
 export function voiceServer() {
+  if ((store.get('settings', 'blockedIntegrations')?.value || {}).voice) return null;
   const c = engineConfig('alter-voice');
   return c.url ? { url: c.url.replace(/\/$/, ''), token: c.token || '' } : null;
 }

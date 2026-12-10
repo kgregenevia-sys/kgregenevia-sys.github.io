@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "pl.matangel.alterai"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 6
-        versionName "1.0.0-rc.1"
+        versionCode 7
+        versionName "1.0.0-rc.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

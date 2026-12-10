@@ -1,8 +1,8 @@
 # Aktualizacja ALTER AI
 
-## Z 0.4.0 (lub starszej) do 1.0.0-rc.1
+## Z 0.4.0 (lub starszej) do 1.0.0-rc.2
 1. (Zalecane) Ustawienia → Kopia zapasowa → zapisz plik kopii.
-2. Zainstaluj `ALTER-AI-1.0.0-rc.1.apk` na obecną aplikację (ten sam podpis — Android zachowuje dane).
+2. Zainstaluj `ALTER-AI-1.0.0-rc.2.apk` na obecną aplikację (ten sam podpis — Android zachowuje dane).
 3. Odblokuj PIN-em. Aplikacja sama: robi zaszyfrowaną migawkę danych, migruje schemat 1 → 2, zapisuje historię migracji.
 4. Sprawdź: ☰ → Aktualizacje (wersja, schemat 2, historia migracji).
 

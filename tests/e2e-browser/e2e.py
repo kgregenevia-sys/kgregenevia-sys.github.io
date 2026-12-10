@@ -50,7 +50,7 @@ async def main():
         await page.screenshot(path="/home/claude/e2e/02_rozmowa_polecenia.png")
 
         # Pamięć
-        await page.click("nav.tabs >> text=Pamięć")
+        await page.evaluate("location.hash='#memory'"); await page.wait_for_timeout(400)
         await page.wait_for_timeout(300)
         n = await page.locator("main .card .t").count()
         check("pamięć: 2 wpisy jako deklaracje", n == 2, f"{n} wpisów")
@@ -61,7 +61,7 @@ async def main():
         await page.screenshot(path="/home/claude/e2e/03_pamiec.png")
 
         # Zadania
-        await page.click("nav.tabs >> text=Zadania")
+        await page.evaluate("location.hash='#tasks'"); await page.wait_for_timeout(400)
         await page.wait_for_timeout(300)
         t = await page.inner_text("main")
         check("zadania: 2 przypomnienia + 1 zadanie", t.count("przypomnienie") >= 2 and "wysłać katalog do Netto" in t)
@@ -69,7 +69,7 @@ async def main():
         await page.screenshot(path="/home/claude/e2e/04_zadania.png")
 
         # Mózg — zapis nowej wersji, blokada importu, propozycja, przywrócenie
-        await page.click("nav.tabs >> text=Mózg")
+        await page.evaluate("location.hash='#brain'"); await page.wait_for_timeout(400)
         await page.wait_for_timeout(300)
         page_dialog["Krótki opis zmiany"] = "Test: krótsze odpowiedzi"
         tas = page.locator("main .card textarea")
@@ -119,13 +119,13 @@ async def main():
         check("dane w IndexedDB zaszyfrowane (brak jawnego tekstu)", "siark" not in raw and "USD" not in raw)
 
         # Wyłącznik bezpieczeństwa
-        await page.click("nav.tabs >> text=Ustawienia")
+        await page.evaluate("location.hash='#settings'"); await page.wait_for_timeout(400)
         await page.click("text=Wyłącz natychmiast")
         await page.wait_for_timeout(300)
-        await page.click("nav.tabs >> text=Rozmowa")
+        await page.click("nav.tabs >> text=Start")
         r = await say("zapamiętaj test")
         check("kill switch blokuje agenta", "wyłączony" in r, r[:70])
-        await page.click("nav.tabs >> text=Ustawienia")
+        await page.evaluate("location.hash='#settings'"); await page.wait_for_timeout(400)
         await page.click("text=Włącz")
         await page.wait_for_timeout(300)
         t = await page.inner_text("main")

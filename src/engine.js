@@ -7,6 +7,8 @@ import { streamFilter, stripTags } from './emotion.js';
 import * as agent from './agent.js';
 import * as learning from './learning.js';
 import * as business from './business.js';
+import * as brainmap from './brainmap.js';
+import * as nego from './negotiator.js';
 import { streamChat, estimateCost, DEFAULT_PRICES, PROVIDERS, setBaseUrl } from './providers.js';
 import { wrapUntrusted, detectInjection } from './guard.js';
 function guardWrap(text, label, source, cid) { const w = wrapUntrusted(text, label); if (w.hits.length) store.logEvent('guard.injection', { source, hits: w.hits.length }, cid); return w.text; }
@@ -31,7 +33,9 @@ export const activeBrain = () => store.all('brains').find((b) => b.status === 'a
 export const prefs = () => store.get('settings', 'prefs')?.value || {};
 export const keys = () => store.get('settings', 'keys')?.value || {};
 export const modelsCfg = () => store.get('settings', 'models')?.value || {};
-export const keyedProviders = () => PROVIDER_ORDER.filter((p) => keys()[p]);
+// Integracja zablokowana w Centrum Stwórcy = dostawca pomijany, nawet jeśli ma klucz.
+export const blocked = () => store.get('settings', 'blockedIntegrations')?.value || {};
+export const keyedProviders = () => PROVIDER_ORDER.filter((p) => keys()[p] && !blocked()[p]);
 
 function modelFor(provider, tier) {
   const brain = activeBrain();
@@ -54,7 +58,7 @@ function providerChain(tier) {
   const keyed = keyedProviders();
   const t = tier === 'multi' ? 'advanced' : tier;
   const preferred = modelsCfg().routing?.[t] || activeBrain().models?.[t]?.provider;
-  return [...new Set([preferred, ...keyed].filter((p) => p && keys()[p]))];
+  return [...new Set([preferred, ...keyed].filter((p) => p && keys()[p] && !blocked()[p]))];
 }
 
 function openTasksText() {
@@ -168,7 +172,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   if (intent.type === 'remember' || intent.type === 'learn') {
     const learn = intent.type === 'learn';
     const conflict = findContradiction(intent.content);
-    const mem = await store.put('memories', { content: intent.content, category: intent.category, kind: 'deklaracja', status: 'aktywny', source: `${learn ? 'nauka' : 'rozmowa'} ${new Date().toLocaleString('pl-PL')}`, message_id: userMsg.id, confidence: 1, project_id: prefs().activeProject || null });
+    const mem = await store.put('memories', { content: intent.content, category: intent.category, kind: 'deklaracja', status: 'aktywny', source: `${learn ? 'nauka' : 'rozmowa'} ${new Date().toLocaleString('pl-PL')}`, message_id: userMsg.id, confidence: 1, project_id: prefs().activeProject || null, origin: 'właściciel', area: brainmap.areaOf({ content: intent.content, category: intent.category }), ktype: learn ? 'umiejetnosc' : 'fakt' });
     await store.logEvent('memory.saved', { id: mem.id, category: mem.category, learn }, cid);
     let warn = '';
     if (conflict) {
@@ -224,7 +228,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   const mode = modeOverride || p.mode || brain.default_mode || 'enhanced';
   if (intent.type === 'why') intent.type = 'recall', intent.why = true;
   const query = intent.type === 'recall' ? (intent.query || text) : text;
-  const mems = searchMemories(store.all('memories').filter((m) => m.kind !== 'korekta'), query, { limit: intent.type === 'recall' ? 12 : 6 });
+  const mems = searchMemories(store.all('memories').filter(brainmap.usableForPrivate), query, { limit: intent.type === 'recall' ? 12 : 6 });
   const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), actionsText: agent.actionsPrompt(), projectText: business.projectContext(p.activeProject), tutorLang: p.tutorLang });
 
   if (intent.type === 'recall' && !keyedProviders().length) {
@@ -520,15 +524,25 @@ export async function instanceChat(inst, pkg, text, { signal, onDelta } = {}) {
   const { businessPrompt } = await import('./card.js');
   if (inst.status !== 'aktywna') throw new Error('Instancja jest zatrzymana.');
   const hits = detectInjection(text); if (hits.length) await store.logEvent('guard.injection', { source: `instancja ${inst.name}`, hits: hits.length });
+  const card = nego.normalizeCard(inst.control || {});
   await store.put('sessions', { instance_id: inst.id, role: 'user', content: String(text).slice(0, 4000) });
-  const hist = inst$.messages(inst.id).slice(-16).map((m) => ({ role: m.role, content: m.content }));
-  const system = businessPrompt(pkg) + inst$.instancePrompt(inst);
-  const r = await callWithFallback({ tier: 'economy', system, messages: hist, onDelta, signal, purpose: `instance:${inst.id}`, cid: store.uid(), maxTokens: 700 });
+  const hist = inst$.messages(inst.id).filter((m) => m.role === 'user' || m.role === 'assistant').slice(-16).map((m) => ({ role: m.role, content: m.content }));
+  const know = brainmap.businessKnowledge();
+  const ownerTask = nego.ownerTaskPrompt(card.mode);
+  const system = businessPrompt(pkg) + inst$.instancePrompt(inst) + '\n' + nego.cardPrompt(card) + (know ? `\nZATWIERDZONA WIEDZA I ZASADY WŁAŚCICIELA DLA REPREZENTACJI:\n${know}` : '') + (ownerTask ? `\n${ownerTask}` : '');
+  const r = await callWithFallback({ tier: ownerTask ? 'advanced' : 'economy', system, messages: hist, onDelta, signal, purpose: `instance:${inst.id}`, cid: store.uid(), maxTokens: 800 });
+  if (ownerTask) { // obserwator / doradca: notatka dla właściciela, nic do rozmówcy
+    await store.put('sessions', { instance_id: inst.id, role: 'note', content: r.text, mode: card.mode, provider: r.provider });
+    return { text: r.text, note: true, mode: card.mode, conflicts: [], check: { ok: true, violations: [], escalate: false }, provider: r.provider };
+  }
   let content = r.text;
   const { conflicts } = await inst$.registerSlots(inst.id, content);
   if (conflicts.length) content = `${content}\n\n[ALTER: termin ${conflicts.join(', ')} jest już zaproponowany w innej rozmowie — nie potwierdzaj go; właściciel zaproponuje inny.]`;
-  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider });
-  return { text: content, conflicts, provider: r.provider };
+  const check = nego.checkReply(card, content, text);
+  if (!check.ok) await store.logEvent('negotiator.violation', { instance: inst.id, violations: check.violations });
+  if (check.escalate) { await store.put('instances', { ...inst$.get(inst.id), escalation: { at: new Date().toISOString(), reasons: check.escalations } }); await store.logEvent('negotiator.escalation', { instance: inst.id, reasons: check.escalations }); }
+  await store.put('sessions', { instance_id: inst.id, role: 'assistant', content, provider: r.provider, blocked: !check.ok, mode: card.mode, draft: card.mode === 'przygotowanie' });
+  return { text: content, conflicts, check, mode: card.mode, provider: r.provider };
 }
 
 /** Tłumaczenie dla właściciela (słabszy angielski — wszystko widzi po polsku). */
@@ -589,4 +603,33 @@ export async function analyzeMeal(bytes, mime = 'image/jpeg', { signal } = {}) {
   } else throw Object.assign(new Error('Analiza zdjęć wymaga klucza Gemini (darmowy) albo OpenAI.'), { code: 'NO_KEYS' });
   const m = text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Model nie zwrócił oceny posiłku.');
   return { ...JSON.parse(m[0]), provider };
+}
+
+// ---------- ALTER LEARNING: podsumowanie nauki z rozmowy (propozycje do zatwierdzenia) ----------
+export async function sessionLearning({ signal, limit = 40 } = {}) {
+  const own = store.all('messages').filter((m) => m.role === 'user').slice(-limit).map((m) => `- ${String(m.content).slice(0, 500)}`).join('\n');
+  if (!own) throw new Error('Brak rozmowy do podsumowania.');
+  const areas = brainmap.AREAS.filter((a) => !a.locked).map((a) => `${a.id} (${a.label})`).join(', ');
+  const sys = `Jesteś modułem nauki ALTER. Na podstawie WYPOWIEDZI WŁAŚCICIELA zaproponuj 1–8 elementów do jego cyfrowego mózgu. Tylko to, co wynika z wypowiedzi — bez diagnoz psychologicznych i bez dopowiadania. Zwróć WYŁĄCZNIE JSON: {"understood":"jak zrozumiałeś właściciela (2 zdania)","items":[{"content":"w 1. osobie, np. Negocjuję tylko z osobą decyzyjną","area":"jeden z: ${areas}","ktype":"fakt|preferencja|zasada|wspomnienie|umiejetnosc|instrukcja","why":"z której wypowiedzi to wynika"}]}`;
+  const r = await callWithFallback({ tier: 'advanced', system: sys, messages: [{ role: 'user', content: guardWrap(own, 'wypowiedzi właściciela do analizy', 'nauka') }], signal, purpose: 'session-learning', cid: store.uid(), maxTokens: 1500 });
+  const m = r.text.match(/\{[\s\S]*\}/); if (!m) throw new Error('Model nie zwrócił propozycji.');
+  const j = JSON.parse(m[0]); const out = [];
+  for (const it of (j.items || []).slice(0, 8)) {
+    try { out.push(await brainmap.addElement({ content: it.content, area: brainmap.area(it.area) && !brainmap.area(it.area).locked ? it.area : null, ktype: brainmap.KTYPES[it.ktype] ? it.ktype : 'fakt', origin: 'AI', source: `nauka z rozmowy: ${String(it.why || '').slice(0, 120)}` })); } catch { /* pominięty */ }
+  }
+  await store.logEvent('learning.session', { proposed: out.length });
+  return { understood: j.understood || '', items: out };
+}
+
+/** Test wpływu elementu przed zatwierdzeniem: ta sama wiadomość z elementem i bez niego. */
+export async function simulateElement(id, sample, { signal } = {}) {
+  const el = store.get('memories', id); if (!el) throw new Error('Brak elementu.');
+  const base = composeSystemPrompt({ brain: activeBrain(), mode: 'enhanced', memoryText: 'brak', tasksText: '' });
+  const withEl = base + `\nNOWY ELEMENT MÓZGU DO PRZETESTOWANIA (${brainmap.KTYPES[el.ktype] || el.kind}; obszar ${brainmap.area(brainmap.areaOf(el))?.label}): ${el.content}`;
+  const msgs = [{ role: 'user', content: sample }];
+  const [a, b] = await Promise.all([
+    callWithFallback({ tier: 'economy', system: base, messages: msgs, signal, purpose: 'simulate-before', cid: store.uid(), maxTokens: 400 }),
+    callWithFallback({ tier: 'economy', system: withEl, messages: msgs, signal, purpose: 'simulate-after', cid: store.uid(), maxTokens: 400 }),
+  ]);
+  return { before: a.text, after: b.text };
 }

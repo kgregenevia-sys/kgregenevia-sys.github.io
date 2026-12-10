@@ -37,7 +37,7 @@ async def openai(route):
     body = json.loads(req.post_data or "{}"); BODIES.append(("openai", body))
     await route.fulfill(status=200, content_type="text/event-stream", body=sse_o(answer(body["messages"][0]["content"]) + " OPENAI-OK"))
 
-DRAWER = ["Porozmawiajmy", "Moja postać", "Mój głos", "Skaner twarzy", "Lustro na żywo", "Mój mózg", "Uczmy się razem", "Moja pamięć", "Mój agent", "Moja wizytówka", "Moje instancje", "Mój biznes", "Moje finanse", "Dbamy o zdrowie", "Mój świat", "Zadania", "Integracje", "Bezpieczeństwo", "Aktualizacje", "Ustawienia"]
+DRAWER = ["Porozmawiajmy", "Pulpit", "Mój mózg", "Moja tożsamość", "Moja pamięć", "Uczmy się razem", "Lustro osobowości", "Silnik AI i modele", "Moja postać", "Skaner twarzy", "Lustro na żywo", "Mój głos", "Moje instancje", "Moja wizytówka", "Wiadomości wideo", "Mój biznes", "Moje finanse", "Zadania", "Mój agent", "Dbamy o zdrowie", "Mój świat", "Integracje", "Centrum Stwórcy", "Bezpieczeństwo", "Aktualizacje", "Ustawienia", "Zdjęcia i nagrania"]
 INIT = "(() => { const o = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (t, f, x) { if (t === 'click' || t === 'pointerup') this.__click = true; return o.call(this, t, f, x); }; })();"
 
 async def main():
@@ -61,14 +61,14 @@ async def main():
             await page.locator(".drawer .item", has_text=item).first.click(); await page.wait_for_timeout(450)
         async def main_text(): return await page.inner_text("main")
         async def say(t, wait=1500):
-            await page.click("nav.tabs >> text=Rozmowa"); await page.fill(".inputbar textarea", t); await page.click(".inputbar button.primary"); await page.wait_for_timeout(wait)
+            await page.click("nav.tabs >> text=Start"); await page.fill(".inputbar textarea", t); await page.click(".inputbar button.primary"); await page.wait_for_timeout(wait)
             return await page.eval_on_selector_all(".msg.assistant", "els => els[els.length-1].innerText")
 
         # ---- T36/T37/T47: panel 20 sekcji, każda otwiera działający ekran, brak martwych przycisków ----
         await page.click("header.top .burger"); await page.wait_for_timeout(300)
         t = await page.inner_text(".drawer")
         missing = [x for x in DRAWER if x not in t]
-        check("T36", "panel boczny: 20 sekcji w zadanej kolejności", not missing and [t.find(x) for x in DRAWER] == sorted(t.find(x) for x in DRAWER), ",".join(missing))
+        check("T36", "panel boczny: 5 sekcji, 27 funkcji w zadanej kolejności", not missing and [t.find(x) for x in DRAWER] == sorted(t.find(x) for x in DRAWER), ",".join(missing))
         await page.mouse.click(400, 400); await page.wait_for_timeout(200)
         dead_all = {}; empty = []
         for item in DRAWER:
@@ -110,7 +110,7 @@ async def main():
         await say("zapamiętaj że decyzja: współpracujemy z Netto, bo płacą w 30 dni")
 
         # ---- klucze (atrapy) ----
-        await page.click("nav.tabs >> text=Mózg"); await page.wait_for_timeout(300)
+        await page.evaluate("location.hash='#brain'"); await page.wait_for_timeout(400); await page.wait_for_timeout(300)
         if "wklej klucz API" not in await main_text(): await page.click("main >> text=Modele"); await page.wait_for_timeout(300)
         await page.fill("input[placeholder='wklej klucz API'] >> nth=0", "test-gemini-key")
         await page.click("main .card button.shrink.primary >> nth=0"); await page.wait_for_function("document.querySelector('main').innerText.includes('Google Gemini: działa') || document.querySelector('main').innerText.includes('Ekonomiczny')", timeout=15000)
@@ -148,7 +148,7 @@ async def main():
         await page.locator("main button", has_text="Zatwierdź i wykonaj").first.click(); await page.wait_for_timeout(800)
         op = await page.evaluate("window.__opened")
         check("T20", "zatwierdzenie otwiera mail (mailto), nie wysyła samo", len(op) == 1 and op[0].startswith("mailto:lothar@example.de"), (op or ["—"])[0][:50])
-        await page.click("nav.tabs >> text=Zadania"); await page.wait_for_timeout(300)
+        await page.evaluate("location.hash='#tasks'"); await page.wait_for_timeout(400); await page.wait_for_timeout(300)
         check("T31", "zadanie z planu widoczne w Zadaniach", "Przygotuj cennik dla Lothara" in await main_text())
 
         # ---- T22: globalny wyłącznik ----
@@ -213,7 +213,7 @@ async def main():
         check("T30", "finanse: wynik = przychody − koszty", "Wynik: 1000,5" in t, re.sub(r"\s+", " ", t)[:140])
 
         # ---- T35: limit kosztów ----
-        await page.click("nav.tabs >> text=Mózg"); await page.wait_for_timeout(300)
+        await page.evaluate("location.hash='#brain'"); await page.wait_for_timeout(400); await page.wait_for_timeout(300)
         if "Koszty i limity" not in await main_text(): await page.click("main >> text=Modele"); await page.wait_for_timeout(300)
         await page.fill("main .card:has-text('Koszty i limity') input >> nth=0", "0.0001"); await page.click("main >> text=Zapisz limity"); await page.wait_for_timeout(300)
         MODE["gemini_fail"] = True

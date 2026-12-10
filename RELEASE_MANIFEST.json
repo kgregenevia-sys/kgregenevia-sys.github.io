@@ -1,16 +1,17 @@
 {
   "app": "ALTER AI",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "channel": "Release Candidate",
-  "date": "2026-12-09",
+  "date": "2026-12-10",
   "android": {
     "package": "pl.matangel.alterai",
-    "versionCode": 6,
-    "versionName": "1.0.0-rc.1",
-    "apk": "ALTER-AI-1.0.0-rc.1.apk",
-    "sha256": "5d25dfd57b87eb62c3485e0d33214cbd388bb3b6473530f3843e8b247cea05de",
+    "versionCode": 7,
+    "versionName": "1.0.0-rc.2",
+    "apk": "ALTER-AI-1.0.0-rc.2.apk",
+    "sha256": "1467aac6912d21153ac1972d1e9ea457f37ae1a6388b886a931761ba2e3ddad7",
     "signingCertSha256": "ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc",
     "updatesFrom": [
+      "1.0.0-rc.1",
       "0.4.0",
       "0.3.0"
     ]
@@ -18,25 +19,28 @@
   "ios": {
     "project": "ios/App",
     "marketingVersion": "1.0.0",
-    "build": "BLOCKED — wymaga macOS (prywatne repozytorium GitHub + workflow ios.yml)"
+    "build": "BLOCKED — wymaga macOS (prywatne repozytorium GitHub + workflow ios.yml); CURRENT_PROJECT_VERSION 7"
   },
   "dataSchema": 2,
   "coreApi": "1.0",
   "rollbackPoint": {
-    "tag": "v0.4.0",
-    "bundle": "backup/alter-ai-v0.4.0.bundle",
-    "apk": "backup/ALTER-AI-0.4.0.apk"
+    "tag": "rp-2026-12-10-przed-master-1.0",
+    "commit": "63db1c5 (1.0.0-rc.1)",
+    "bundle": "backup/alter-ai-rp-2026-12-10.bundle",
+    "apk": "ALTER-AI-1.0.0-rc.1.apk",
+    "previous": "v0.4.0"
   },
   "tests": {
-    "unit": "54/54",
+    "unit": "61/61",
+    "e2e_v11": "24/24",
     "e2e_v10": "33/33",
-    "upgrade": "14/14",
-    "v04": "21/21",
+    "upgrade": "4/4 · 7/7 · 3/3",
+    "v04": "21/21 (prawdziwy serwer głosu)",
     "e2e": "24/24",
     "addons": "8/8",
     "learntest": "10/10",
-    "t11": "1/1",
-    "scanner": "zdjęcie odrzucone 0/10; emulacja ruchu 4/10 + 5 ujęć"
+    "t11": "PASS",
+    "scanner": "nieruchome zdjęcie odrzucone (0/10 min, brak ruchu)"
   },
   "matrix": {
     "PASS": 44,
@@ -51,7 +55,25 @@
   "secretScan": {
     "dist": 0,
     "apk": 0,
-    "note": "20 trafień wzorca re_* w APK to nazwy symboli MediaPipe i zasobów Androida — nie klucze"
+    "privateMedia": 0
   },
-  "sourceFiles": 32
+  "sourceFiles": 32,
+  "stage": "MASTER DEVELOPMENT ORDER 1.0 — etap B (fundament cyfrowego mózgu)",
+  "modules": {
+    "registry": "MODULE_REGISTRY.md",
+    "criteria_verified": "94/137 (69%)",
+    "PRZETESTOWANE": [
+      "02",
+      "03",
+      "06"
+    ],
+    "GOTOWE_DO_TESTOW": [
+      "10",
+      "16"
+    ],
+    "NIE_ROZPOCZETO": [
+      "14"
+    ],
+    "ODEBRANE": []
+  }
 }

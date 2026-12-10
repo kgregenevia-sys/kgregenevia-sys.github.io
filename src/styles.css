@@ -139,3 +139,19 @@ nav.tabs button.on { color: var(--gold2); }
 .msg.user { background: linear-gradient(135deg, rgba(91,140,255,.22), rgba(143,107,255,.22)); }
 .badge.green { color: #8fe0b0; } .badge.amber { color: #f0cf8a; }
 @media (max-width: 360px) { main { padding: 10px 10px 90px; } h2 { font-size: 18px; } .row { flex-wrap: wrap; } nav.tabs button { font-size: 10px; } }
+
+/* ===== MASTER 1.0: pulpit, mapa mózgu, wyszukiwarka funkcji ===== */
+.homestrip { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.hs-grp summary { cursor: pointer; font-weight: 600; padding: 6px 2px; min-height: 32px; }
+.hs-row { padding: 6px 8px; border-radius: 10px; cursor: pointer; }
+.hs-row:hover, .hs-row:active { background: var(--panel2); }
+.hs-row.urgent b { color: #f0a070; }
+.brainmap { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; margin: 10px 0; padding: 12px; border-radius: 22px; border: 1px solid var(--line);
+  background: radial-gradient(60% 70% at 25% 50%, rgba(91,140,255,.12), transparent 70%), radial-gradient(60% 70% at 75% 50%, rgba(155,107,255,.12), transparent 70%); }
+.hemi { display: flex; flex-direction: column; gap: 6px; } .hemi-t { text-align: center; font-size: 12px; }
+.bnode { position: relative; text-align: left; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); min-height: 52px; }
+.bnode.has { border-color: rgba(111,140,255,.55); box-shadow: 0 0 0 1px rgba(111,140,255,.15) inset; }
+.bnode.empty { opacity: .78; } .bnode .bn-l { font-weight: 600; font-size: 14px; } .bnode .bn-n { font-size: 12px; color: var(--muted); }
+.bnode .bn-p { position: absolute; top: 6px; right: 8px; font-size: 11px; color: #f0cf8a; } .bnode .bn-lock { position: absolute; bottom: 6px; right: 8px; font-size: 11px; }
+.drawer-search { width: 100%; margin: 6px 0 4px; }
+details.card > summary { cursor: pointer; font-weight: 600; min-height: 28px; }

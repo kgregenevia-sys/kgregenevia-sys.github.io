@@ -79,7 +79,7 @@ async def main():
         await page.select_option("main select >> nth=0", "system-tts"); await page.click("main >> text=Zapisz")
 
         # --- klucz (atrapa) ---
-        await page.click("nav.tabs >> text=Mózg"); await page.wait_for_timeout(300)
+        await page.evaluate("location.hash='#brain'"); await page.wait_for_timeout(400); await page.wait_for_timeout(300)
         mt = await page.inner_text("main")
         if "Modele" in mt and "wklej klucz API" not in mt:
             await page.click("main >> text=Modele"); await page.wait_for_timeout(300)
@@ -101,7 +101,7 @@ async def main():
         check("zmiana uprawnień poprawnym PIN-em (WhatsApp wyłączony)", wa is False)
 
         # --- rozmowa: znaczniki emocji i akcji ze strumienia ---
-        await page.click("nav.tabs >> text=Rozmowa"); await page.wait_for_timeout(300)
+        await page.click("nav.tabs >> text=Start"); await page.wait_for_timeout(300)
         await page.fill(".inputbar textarea", "zapamiętaj że marża na linii pakującej wynosi 18 procent"); await page.click(".inputbar button.primary"); await page.wait_for_timeout(800)
         await page.fill(".inputbar textarea", "Napisz do Lothara maila o terminie dostawy i daj mu znać na WhatsAppie"); await page.click(".inputbar button.primary")
         await page.wait_for_selector(".msg.assistant .card", timeout=20000)
@@ -125,7 +125,7 @@ async def main():
         await page.click("text=Zaproponuj mój profil stylu"); await page.wait_for_selector("text=Propozycja do akceptacji", timeout=15000)
         await page.click("text=Zatwierdzam"); await page.wait_for_selector("text=Zatwierdzony styl v1", timeout=5000)
         check("styl: propozycja → moja akceptacja → wersja v1", True)
-        await page.click("nav.tabs >> text=Rozmowa"); await page.fill(".inputbar textarea", "Co dalej z Lotharem?"); await page.click(".inputbar button.primary"); await page.wait_for_timeout(1500)
+        await page.click("nav.tabs >> text=Start"); await page.fill(".inputbar textarea", "Co dalej z Lotharem?"); await page.click(".inputbar button.primary"); await page.wait_for_timeout(1500)
         sysT = BODIES[-1]["systemInstruction"]["parts"][0]["text"]
         check("zatwierdzony styl trafia do mózgu prywatnego", "ZATWIERDZONY STYL" in sysT and "Najpierw pytam o wolumen" in sysT)
 
