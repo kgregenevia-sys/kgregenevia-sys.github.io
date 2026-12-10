@@ -68,7 +68,7 @@ ok "manifest APK: versionCode $VCODE, versionName $VERSION"
 node -e 'const b=require(process.argv[1]); if(b.version!==process.argv[2]||b.commit!==process.argv[3]) process.exit(1)' "$X/assets/public/build-info.json" "$VERSION" "$COMMIT" || fail "build-info w APK nie odpowiada kompilacji"
 cmp -s "$X/assets/public/build-info.json" dist/build-info.json || fail "build-info w APK ≠ dist (stare zasoby)"
 ok "build-info w APK: $VERSION @ ${COMMIT:0:7}"
-for m in "Laboratorium mózgu" "Fabryka reprezentacji" "Centrum kosztów" "Naucz się z materiałów" "Centrum rozmów" "Mój głos" "Cykl sprzedaży" "$VERSION"; do
+for m in "Laboratorium mózgu" "Fabryka reprezentacji" "Centrum kosztów" "Naucz się z materiałów" "Centrum rozmów" "Mój głos" "Cykl sprzedaży" "Przetłumacz treść na wybrany język" "dzienny limit darmowej puli" "$VERSION"; do
   grep -rqF "$m" "$X/assets/public/assets/" || fail "brak w APK: $m"
 done
 [ -f "$X/assets/public/pdfjs/pdf.worker.min.js" ] || fail "brak workera pdf.js w APK"
