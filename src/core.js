@@ -7,7 +7,7 @@ import * as store from './store.js';
 
 export const CORE_API = '1.0';
 export const SCHEMA = 4;
-export const APP_VERSION = '1.0.0-rc.4';
+export const APP_VERSION = '1.0.0-rc.5';
 
 // ---------- rejestr modułów ----------
 const registry = new Map();
