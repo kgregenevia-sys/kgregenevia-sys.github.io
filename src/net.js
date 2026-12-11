@@ -32,4 +32,4 @@ export async function request(url, { method = 'GET', headers = {}, json, body, t
     throw Object.assign(new Error(e.name === 'AbortError' ? 'Przekroczono czas połączenia.' : `Brak połączenia (${e.message}).`), { status: 0, network: true });
   } finally { clearTimeout(t); }
 }
-function check(r, url) { if (r.status < 200 || r.status >= 300) throw new HttpError(r.status, r.data, url); return r; }
+function check(r, url) { if (r.status < 200 || r.status >= 300) { const e = new HttpError(r.status, r.data, url); e.headers = r.headers || {}; throw e; } return r; }

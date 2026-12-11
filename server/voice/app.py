@@ -9,7 +9,7 @@ rc.3: manifest próbek (po restarcie serwer wie, ilu próbek się spodziewa, i z
 usuwanie próbek na żądanie (DELETE /voice), metryki jakości nagrania w nagłówkach, tryby głosu (tempo, intonacja,
 stanowczość), statystyki czasu generowania per język, ostatni błąd.
 """
-import io, os, re, glob, json, shutil, subprocess, tempfile, time, threading, hashlib, datetime
+import io, os, re, glob, json, shutil, subprocess, tempfile, time, threading, hashlib, datetime, hmac
 os.environ.setdefault("COQUI_TOS_AGREED", "1")
 import numpy as np, soundfile as sf, torch
 from fastapi import FastAPI, Header, HTTPException, UploadFile, File
@@ -17,10 +17,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-VERSION = "rc3"
+VERSION = "rc5"
 TOKEN = os.environ.get("ALTER_TOKEN", "")
 VOICE_DIR = os.environ.get("VOICE_DIR", "/data/voice")
 MODEL_DIR = os.environ.get("XTTS_DIR", "")
+# silnik i licencja (app_chatterbox.py podmienia te wartości)
+ENGINE = {"name": "xtts-v2", "license": "CPML (niekomercyjna)", "commercial_use": False, "license_note": "XTTS-v2: Coqui Public Model License — wyłącznie użycie niekomercyjne; działalność przynosząca przychód jest wykluczona"}
 LANGS = ["pl", "en", "de", "fr", "es", "it", "pt", "nl", "cs", "tr", "ru", "ar", "zh-cn", "ja", "ko", "hu", "hi"]
 STYLES = {  # tryby głosu: tempo, zmienność intonacji (temperature), powtórzenia
     "naturalny": {"speed": 1.0, "temperature": 0.65},
@@ -38,10 +40,28 @@ _lock = threading.Lock()
 state = {"model": None, "model_error": None, "latents": None, "samples": 0, "seconds": 0.0, "missing": [], "started_at": now(), "last_error": None, "stats": {}}
 
 
+MAX_QUEUE = int(os.environ.get("ALTER_MAX_QUEUE", "3"))   # ile syntez może czekać naraz (reszta: 429 + Retry-After)
+MAX_UPLOAD = 25 * 1024 * 1024                              # największe nagranie do /enroll
+_waiting = 0; _wlock = threading.Lock()
+
 def auth(authorization: str | None, alter_token: str | None = None):
-    # Authorization: Bearer <token> albo X-Alter-Token (prywatny HF Space zużywa nagłówek Authorization na swój token)
-    if TOKEN and authorization != f"Bearer {TOKEN}" and alter_token != TOKEN:
-        raise HTTPException(401, "Brak autoryzacji")
+    # Authorization: Bearer <token> albo X-Alter-Token (prywatny HF Space zużywa nagłówek Authorization na swój token).
+    # Bez tokenu serwer odmawia (wyjątek: ALTER_ALLOW_NO_TOKEN=1 do testów lokalnych). Porównanie w stałym czasie.
+    if not TOKEN:
+        if os.environ.get("ALTER_ALLOW_NO_TOKEN") == "1": return
+        raise HTTPException(503, "Serwer głosu nie ma ustawionego tokenu dostępu (ALTER_TOKEN) — odmawiam pracy")
+    ok = bool(authorization) and hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode())
+    ok = ok or (bool(alter_token) and hmac.compare_digest(alter_token.encode(), TOKEN.encode()))
+    if not ok: raise HTTPException(401, "Brak autoryzacji")
+
+def cleanup_temp(max_age_s: int = 3600) -> int:
+    """Usuwa pozostawione pliki tymczasowe serwera (np. po przerwanym /enroll)."""
+    n = 0
+    for f in glob.glob(os.path.join(tempfile.gettempdir(), "alter-voice-*")):
+        try:
+            if time.time() - os.path.getmtime(f) > max_age_s: os.unlink(f); n += 1
+        except OSError: pass
+    return n
 
 
 def clean_audio(src: str, dst: str):
@@ -98,6 +118,7 @@ def refresh_latents():
 @app.on_event("startup")
 def startup():
     os.makedirs(VOICE_DIR, exist_ok=True)
+    state["temp_cleaned"] = cleanup_temp()
     try: state["model"] = load_model()
     except Exception as e: state["model_error"] = f"{type(e).__name__}: {e}"[:300]
     refresh_latents()
@@ -116,9 +137,10 @@ def warnings():
 @app.get("/health")
 def health(authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
-    return {"ok": state["latents"] is not None, "version": VERSION, "engine": "xtts-v2", "license": "CPML (niekomercyjna)", "languages": LANGS, "styles": list(STYLES),
+    return {"ok": state["latents"] is not None, "version": VERSION, "engine": ENGINE["name"], "license": ENGINE["license"], "languages": LANGS, "styles": list(STYLES),
             "model_loaded": state["model"] is not None, "model_error": state["model_error"], "samples": state["samples"], "seconds": state["seconds"],
-            "missing_samples": state["missing"], "warnings": warnings(), "last_error": state["last_error"], "stats": state["stats"], "started_at": state["started_at"]}
+            "missing_samples": state["missing"], "warnings": warnings(), "last_error": state["last_error"], "stats": state["stats"], "started_at": state["started_at"],
+            "queue": _waiting, "max_queue": MAX_QUEUE, "commercial_use": ENGINE["commercial_use"], "license_note": ENGINE["license_note"]}
 
 
 @app.get("/diag")
@@ -188,7 +210,19 @@ def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: st
         state["last_error"] = {"at": now(), "error": msg}; raise HTTPException(409, msg)
     lang = {"zh": "zh-cn"}.get(req.language, req.language)
     if lang not in LANGS: raise HTTPException(400, f"Nieobsługiwany język: {req.language}")
-    st = STYLES.get(req.style, STYLES["naturalny"]); speed = req.speed or st["speed"]
+    st = STYLES.get(req.style, STYLES["naturalny"]); speed = max(0.7, min(1.4, req.speed or st["speed"]))
+    global _waiting
+    with _wlock:
+        if _waiting >= MAX_QUEUE:
+            raise HTTPException(429, f"Serwer głosu zajęty ({_waiting} w kolejce) — spróbuj za chwilę", headers={"Retry-After": "20"})
+        _waiting += 1
+    try:
+        return _synth(req, lang, st, speed)
+    finally:
+        with _wlock: _waiting -= 1
+
+
+def _synth(req, lang, st, speed):
     text = req.text.strip()[:1200]
     t0 = time.time()
     try:
@@ -217,8 +251,10 @@ def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: st
 async def enroll(file: UploadFile = File(...), consent: str = "", authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
     if consent != "tak": raise HTTPException(400, "Brak zgody właściciela na użycie nagrania do klonu głosu (consent=tak)")
-    with tempfile.NamedTemporaryFile(suffix=os.path.splitext(file.filename or "a.wav")[1] or ".bin", delete=False) as tmp:
-        tmp.write(await file.read()); src = tmp.name
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD: raise HTTPException(413, "Nagranie za duże (maks. 25 MB)")
+    with tempfile.NamedTemporaryFile(prefix="alter-voice-", suffix=os.path.splitext(file.filename or "a.wav")[1] or ".bin", delete=False) as tmp:
+        tmp.write(data); src = tmp.name
     names = sorted(glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")))
     n = (int(os.path.basename(names[-1])[6:10]) + 1) if names else 0
     dst = os.path.join(VOICE_DIR, f"clean_{n:04d}.wav")

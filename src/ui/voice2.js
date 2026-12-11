@@ -7,6 +7,7 @@ import { LANGS } from '../lang.js';
 const name = (l) => `${LANGS[l]?.flag || ''} ${LANGS[l]?.label || l}`;
 
 import * as latency from '../latency.js';
+import * as store from '../store.js';
 function latencyBox() {
   const st = latency.stats(); const mx = latency.matrix().filter((r) => r.reply || r.spoken || r.clone);
   const ms = (x) => (x == null ? '—' : x >= 1000 ? `${(x / 1000).toFixed(1)} s` : `${x} ms`);
@@ -22,6 +23,10 @@ export function renderVoicePanel(app) {
   return (m) => {
     const box = h('div', {}, h('div', { class: 'muted' }, 'Sprawdzam serwer głosu…'));
     const vs = apihub.voiceServer();
+    const vh = store.get('settings', 'voiceHealth')?.value;
+    if (vh) m.append(h('div', { class: vh.commercial_use ? 'card' : 'warn-box', 'data-voice-license': vh.commercial_use ? 'ok' : 'noncommercial' }, vh.commercial_use
+      ? `Silnik głosu: ${vh.engine} · licencja ${vh.license} — użycie komercyjne dozwolone.`
+      : `Silnik głosu: ${vh.engine} · licencja ${vh.license} — WYŁĄCZNIE użycie niekomercyjne. Do wiadomości handlowych Twoim głosem przełącz serwer na Chatterbox (MIT): start-voice-windows.ps1 -Engine chatterbox.`));
     m.append(latencyBox());
     m.append(h('h2', {}, 'Mój głos'),
       h('div', { class: 'card', style: 'border-color:var(--gold)' }, h('b', {}, 'Infrastruktura'), h('div', { class: 'muted' }, 'Klon Twojego głosu działa na OSOBNYM komputerze z serwerem głosu (XTTS-v2, ok. 4 GB RAM, najlepiej z kartą graficzną). Telefon sam go nie uruchomi. Serwer startuje automatycznie (systemd / Docker / Harmonogram zadań Windows — pliki w server/voice) — nie musisz niczego uruchamiać ręcznie przy każdym użyciu.'),

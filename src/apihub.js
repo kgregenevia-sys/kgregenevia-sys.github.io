@@ -48,7 +48,11 @@ export async function voiceServerHealth() {
   const vs = voiceServer();
   if (!vs) return { ok: false, reason: 'brak adresu serwera' };
   const { request } = await import('./net.js');
-  try { const r = await request(`${vs.url}/health`, { headers: authHeaders(vs), timeoutMs: 15000 }); return { ok: true, ...(r.data || {}) }; }
+  try {
+    const r = await request(`${vs.url}/health`, { headers: authHeaders(vs), timeoutMs: 15000 });
+    const d = r.data || {}; await store.setSetting('voiceHealth', { engine: d.engine, license: d.license, commercial_use: d.commercial_use ?? null, languages: d.languages || [], at: new Date().toISOString() });
+    return { ok: true, ...d };
+  }
   catch (e) { return { ok: false, reason: e.status ? `HTTP ${e.status}` : e.message }; }
 }
 
@@ -64,8 +68,15 @@ export async function synthMyVoice(text, lang, { signal, style = null, speed = n
   const bh = await import('./behavior.js'); const prof = bh.liveSettings().voice; const fix = bh.voiceCorrection();
   const sp = speed ?? hub().voiceSpeed ?? (prof ? Math.round(prof.speed * (fix || 1) * 100) / 100 : fix || null);
   const json = { text, language: lang, style: style || hub().voiceStyle || prof?.style || 'naturalny', ...(sp ? { speed: Math.max(0.7, Math.min(1.4, sp)) } : {}) };
-  try { r = await request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json, raw: true, timeoutMs: 300000 }); }
-  catch (e) { let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
+  const call = () => request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json, raw: true, timeoutMs: 300000 });
+  try {
+    try { r = await call(); }
+    catch (e) { // serwer zajęty (kolejka pełna) albo chwilowo bez sieci → jedno ponowienie po wskazanym czasie
+      if (e.status !== 429 && !e.network) throw e;
+      const ra = Number(Object.entries(e.headers || {}).find(([k]) => k.toLowerCase() === 'retry-after')?.[1]) || 8;
+      await new Promise((res) => setTimeout(res, Math.min(20, ra) * 1000)); r = await call();
+    }
+  } catch (e) { let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
   const blob = new Blob([r.data], { type: 'audio/wav' });
   const H = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const hd = (k) => Number(H[k.toLowerCase()] || 0);
