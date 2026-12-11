@@ -31,10 +31,10 @@ export function renderMail(app) {
     m.append(h('div', { class: 'seg', 'data-tabs': '' },
       ...[['inbox', `Odebrane${unread ? ` (${unread})` : ''}`], ['sent', 'Wysłane'], ['drafts', `Szkice (${mail.folder(acc.id, 'drafts').length})`], ['search', 'Szukaj'], ['settings', '⚙ Konto']]
         .map(([k, l]) => h('button', { class: ui.tab === k && !ui.thread && !ui.draft ? 'on' : '', 'data-tab': k, onclick: () => { ui.tab = k; ui.thread = null; ui.draft = null; rerender(); } }, l))),
-    h('div', { class: 'row', style: 'margin:8px 0' },
+    h('div', { class: 'mrow', style: 'margin:8px 0;flex-wrap:wrap' },
       h('button', { class: 'primary shrink', 'data-new': '', onclick: async () => { const d = await mail.createDraft(acc.id, { kind: 'wideo' }); ui.draft = d.id; rerender(); } }, '✍️ Nowa wiadomość'),
       h('button', { class: 'shrink', 'data-sync': '', onclick: async (e) => { e.target.disabled = true; e.target.textContent = 'Pobieram…'; try { const n = await mail.sync(acc.id); ui.msg = `Pobrano: ${n} nowych lub zmienionych.`; } catch (err) { ui.msg = `Synchronizacja nie powiodła się: ${err.message}`; } rerender(); } }, '⟳ Pobierz pocztę'),
-      h('span', { class: 'muted grow', style: 'align-self:center' }, acc.synced_at ? `ostatnio ${fmtDate(acc.synced_at)}` : 'jeszcze nie pobierano')));
+      h('span', { class: 'muted', style: 'flex:1 1 100%' }, acc.synced_at ? `ostatnio pobrano: ${fmtDate(acc.synced_at)}` : 'jeszcze nie pobierano')));
     if (ui.draft && mail.message(ui.draft)) return m.append(draftEditor(app, ui, mail.message(ui.draft)));
     if (ui.thread) return m.append(threadView(app, ui, acc));
     if (ui.tab === 'settings') return m.append(accountSettings(app, ui, acc));
@@ -51,9 +51,10 @@ export function renderMail(app) {
     }
     const ts = mail.threads(acc.id, { folderName: ui.tab === 'sent' ? 'sent' : 'inbox' });
     m.append(ts.length ? h('div', { 'data-threads': '' }, ...ts.map((t) => h('div', { class: `list-item mail-row ${t.unread ? 'unread' : ''}`, 'data-thread': t.key, onclick: () => { ui.thread = t.key; rerender(); } },
-      h('div', { class: 'row' }, h('b', { class: 'grow' }, short(t.subject, 60)), h('span', { class: 'muted' }, fmtDate(t.last.date))),
+      h('div', { class: 'mrow' }, h('b', { class: 'mt' }, short(t.subject, 60)), h('span', { class: 'muted' }, fmtDate(t.last.date))),
       h('div', { class: 'muted' }, `${t.participants.filter((p) => p !== acc.address).slice(0, 3).join(', ')}${t.count > 1 ? ` · ${t.count} wiad.` : ''}`),
-      h('div', { class: 'row' }, h('span', { class: 'grow' }, short(t.last.text)), t.last.folder === 'sent' ? badge(t.last.status) : null, t.last.injection ? h('span', { class: 'badge bad' }, '⚠ instrukcje w treści') : null))))
+      h('div', { class: 'mprev' }, short(t.last.text, 140)),
+      t.last.folder === 'sent' || t.last.injection ? h('div', { class: 'mrow' }, t.last.folder === 'sent' ? badge(t.last.status) : null, t.last.injection ? h('span', { class: 'badge bad' }, '⚠ instrukcje w treści') : null) : null)))
       : h('div', { class: 'muted empty' }, acc.synced_at ? 'Brak wiadomości w tym folderze.' : 'Kliknij „Pobierz pocztę”, aby pobrać wiadomości z tego konta.'));
   };
 }

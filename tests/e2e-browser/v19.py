@@ -27,7 +27,7 @@ def sse(t): return "data: " + json.dumps({"candidates": [{"content": {"parts": [
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
-        ctx = await b.new_context(viewport={"width": 412, "height": 880}, locale="pl-PL", accept_downloads=True)
+        ctx = await b.new_context(viewport={"width": 412, "height": 880}, locale="pl-PL", accept_downloads=True, **({"record_video_dir": os.environ["REC"], "record_video_size": {"width": 412, "height": 880}} if os.environ.get("REC") else {}))
         await ctx.add_init_script("""window.AlterSecureUnlock = { secret: null, async isAvailable() { return { available: true, reason: 'ok', enrolled: !!localStorage.getItem('__bio') }; },
           async enroll({ secret }) { this.secret = secret; localStorage.setItem('__bio', secret); return { enrolled: true }; },
           async unlock() { const s = localStorage.getItem('__bio'); if (!s) throw Object.assign(new Error('brak'), { code: 'not_enrolled' }); return { secret: s }; },
@@ -149,6 +149,6 @@ async def main():
         await page.reload(); await page.wait_for_selector("header.top", timeout=20000)
         check("ekran blokady: odblokowanie biometrią bez PIN-u", await page.locator("header.top").count() == 1)
         check("brak błędów JS", not errs, "; ".join(errs)[:300])
-        await b.close()
+        await ctx.close(); await b.close()
     print(f"WYNIK v19: {sum(R)}/{len(R)}")
 asyncio.run(main())
