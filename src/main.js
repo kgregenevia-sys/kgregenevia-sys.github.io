@@ -167,6 +167,10 @@ const DRAWER = [
     ['converse', '◉', 'Porozmawiajmy', 'Rozmowa głosowa bez rąk albo pisana. Mów, pytaj, zlecaj.'],
     ['talk', '⌂', 'Pulpit', 'Co się dzieje, co wymaga Twojej decyzji, jakie masz możliwości.'],
   ]],
+  ['KOMUNIKACJA', [
+    ['mail', '✉️', 'Centrum korespondencji', 'Gmail i poczta domenowa: odbiór, odpowiedzi, wiadomości wideo Twoim głosem w języku odbiorcy — wysyłka po Twojej akceptacji.'],
+    ['interpreter', '🗣️', 'Tłumacz na żywo', 'Rozmowa z kimś w innym języku: Ty mówisz po polsku, ALTER mówi w języku rozmówcy i odwrotnie.'],
+  ]],
   ['MÓJ MÓZG', [
     ['brainmap', '✦', 'Mój mózg', 'Mapa 15 obszarów: co wiem, skąd, czego się nauczyłem, co czeka na zatwierdzenie.'],
     ['ingest', '📥', 'Naucz się z materiałów', 'PDF, Word, Excel, CSV, tekst, maile, rozmowy, zdjęcia i nagrania — źródło, strona, duplikaty, sprzeczności.'],
@@ -176,6 +180,7 @@ const DRAWER = [
     ['identity', '◎', 'Moja tożsamość', 'Charakter, wartości, granice — tylko to, co potwierdzisz. Wnioski AI czekają na Ciebie.'],
     ['memory', '❖', 'Moja pamięć', 'Osiem obszarów pamięci: z datą, źródłem, pewnością, edycją, usuwaniem i eksportem.'],
     ['learnhub', '✎', 'Uczmy się razem', 'Wywiady, wklejona wiedza, analiza, podsumowanie nauki z rozmowy, Akademia języków.'],
+    ['academy', '🎓', 'Kursy i quizy', 'Akademia: kursy z quizami i powtórkami — języki i wiedza branżowa.'],
     ['style', '◑', 'Lustro osobowości', 'Twój styl myślenia, komunikacji, negocjacji i decyzji — z uzasadnieniem i źródłem.'],
     ['costs', '💰', 'Centrum kosztów', 'Limity globalny, dzienny, miesięczny, na rozmowę; historia wywołań; faktury; blokada dostawców; dostęp do narzędzi.'],
     ['brain', '⚙', 'Silnik AI i modele', 'Instrukcje, wersje mózgu, modele AI, routing, koszty i limity.'],
@@ -183,6 +188,7 @@ const DRAWER = [
   ['MOJE REPREZENTACJE', [
     ['avatar3d', '◐', 'Moja postać', 'Wygląd ALTER: cała głowa 3D albo portret; kadr głowa lub z tułowiem.'],
     ['scan', '⌖', 'Skaner twarzy', 'Prowadzę Cię głosem: obroty głowy, 10 min, mowa. Kontrola jakości i ruchu.'],
+    ['scanners', '🧬', 'Skanery i profil', 'Pierwsze uruchomienie krok po kroku, pomiar głosu, ruchu głowy, spojrzenia i gestów, wierność klonu głosu, profil z wywiadów.'],
     ['mirror', '◫', 'Lustro na żywo', 'Ruszasz twarzą — Twoja postać 3D robi to samo.'],
     ['voicepanel', '♪', 'Mój głos', 'Stan serwera głosu, próbki, języki przetestowane i nie, czasy, błędy, tryby głosu, usuwanie próbek.'],
     ['apihub', '⇋', 'Silniki i serwer głosu', 'Adres i token serwera głosu, wybór silników mowy, rozpoznawania i postaci.'],
@@ -194,14 +200,10 @@ const DRAWER = [
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
-    ['interpreter', '🗣️', 'Tłumacz na żywo', 'Rozmowa z kimś w innym języku: Ty mówisz po polsku, ALTER mówi w języku rozmówcy i odwrotnie.'],
-    ['weekly', '📊', 'Podsumowanie tygodnia', 'Rozmowy, zadania, poczta, wideo, agenci i koszty z ostatnich 7 dni.'],
-    ['academy', '🎓', 'Kursy i quizy', 'Akademia: kursy z quizami i powtórkami — języki i wiedza branżowa.'],
-    ['scanners', '🧬', 'Skanery i profil', 'Pierwsze uruchomienie krok po kroku, pomiar głosu, ruchu głowy, spojrzenia i gestów, wierność klonu głosu, profil z wywiadów.'],
-    ['mail', '✉️', 'Centrum korespondencji', 'Gmail i poczta domenowa: odbiór, odpowiedzi, wiadomości wideo Twoim głosem w języku odbiorcy — wysyłka po Twojej akceptacji.'],
     ['sales', '💼', 'Cykl sprzedaży', 'Lead → płatność; dostawcy, produkty, zapotrzebowania, dopasowania, prowizje, terminy — osobno dla każdej firmy.'],
     ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele — osobno dla każdego projektu.'],
     ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
+    ['weekly', '📊', 'Podsumowanie tygodnia', 'Rozmowy, zadania, poczta, wideo, agenci i koszty z ostatnich 7 dni.'],
     ['agent', '⚡', 'Mój agent', 'Plany, kolejka zadań, autonomia 0–10, uprawnienia, dziennik działań.'],
     ['health', '♥', 'Dbamy o zdrowie', 'ŻYJEMY 200 LAT: badania, wyniki i trendy, nawyki, posiłki, pytania do lekarza.'],
     ['world', '✧', 'Mój świat', 'Duch i styl, ALTER widzi ekran, poranny briefing, zdjęcia i pływająca głowa.'],
@@ -1614,7 +1616,22 @@ function homeStrip() {
   const grp = (title, items, empty) => h('details', { class: 'hs-grp', ...(title.startsWith('Co wymaga') && items.length ? { open: true } : {}) }, h('summary', {}, `${title} (${items.length})`), items.length ? items.map(row) : h('div', { class: 'muted', style: 'padding:4px 2px' }, empty));
   const quick = h('div', { class: 'hs-quick' }, [['✉️', 'Poczta', 'mail'], ['💬', 'Rozmowy', 'conversations'], ['✦', 'Mózg', 'brainmap'], ['📥', 'Nauka', 'ingest'], ['▶', 'Wideo', 'video'], ['💼', 'Sprzedaż', 'sales'], ['🏭', 'ALTER-y', 'factory']].map(([i, l, g]) => h('button', { onclick: () => go(g) }, h('div', {}, i), h('div', { class: 'muted' }, l))));
   const svc = h('details', { class: 'hs-grp' }, h('summary', {}, `Stan usług (${d.services.filter((x) => x.ok).length}/${d.services.length})`), d.services.map((x) => h('div', { class: 'hs-row', onclick: () => go(x.go) }, h('b', {}, `${x.ok ? '✓' : '○'} ${x.t}`), h('div', { class: 'muted' }, x.d))));
-  box.append(quick, grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'), svc,
+  // Czeka na Ciebie — liczby z danych, każdy wiersz prowadzi prosto do miejsca, gdzie to załatwisz
+  const waiting = [];
+  try {
+    const ob = scan2.onboardingSteps(); const left = ob.filter((x) => !x.done).length;
+    if (left) waiting.push(['🧬', `Pierwsze uruchomienie: ${ob.length - left}/${ob.length} — kontynuuj`, 'scanners']);
+    const esc = store.all('agentmsgs').filter((x) => x.kind === 'task' && x.status === 'eskalacja').length;
+    if (esc) waiting.push(['🤝', `${esc} ${esc === 1 ? 'sprawa agentów czeka' : 'spraw agentów czeka'} na Twoją decyzję`, 'factory']);
+    const drafts = store.all('mail').filter((x) => x.folder === 'draft').length;
+    if (drafts) waiting.push(['✍️', `${drafts} ${drafts === 1 ? 'szkic' : 'szkice/szkiców'} wiadomości do akceptacji`, 'mail']);
+    const unread = store.all('mail').filter((x) => x.folder === 'inbox' && !x.read).length;
+    if (unread) waiting.push(['✉️', `${unread} nieprzeczytanych wiadomości`, 'mail']);
+    const prof = store.all('profiles').filter((x) => x.status === 'do_zatwierdzenia' && x.quality?.ok !== false).length;
+    if (prof) waiting.push(['🧭', `${prof} ${prof === 1 ? 'profil czeka' : 'profile czekają'} na zatwierdzenie`, 'scanners']);
+  } catch { /* moduły w trakcie ładowania */ }
+  const waitBox = waiting.length ? h('div', { class: 'card hs-wait', 'data-waiting': '' }, h('b', {}, 'Czeka na Ciebie'), ...waiting.map(([ic, t, g]) => h('div', { class: 'wait-row', onclick: () => go(g) }, h('span', { class: 'wait-ic' }, ic), h('span', { class: 'wait-t' }, t), h('span', { class: 'muted' }, '›')))) : null;
+  box.append(waitBox, quick, grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'), svc,
     h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setGlobalStop(on); await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));
   if (!prefs().onboarded) box.prepend(h('div', { class: 'hs-row intro-hint' }, h('b', {}, 'Pierwszy raz w ALTER?'), h('div', { class: 'row', style: 'margin-top:4px' }, h('button', { class: 'shrink primary', onclick: () => showIntro() }, 'Zobacz wprowadzenie (1 min)'), h('button', { class: 'shrink', onclick: async () => { await setPrefs({ onboarded: true }); renderTab(); } }, 'Nie teraz'))));
   return box;

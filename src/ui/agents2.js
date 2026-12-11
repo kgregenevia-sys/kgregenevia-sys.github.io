@@ -122,7 +122,8 @@ function busPanel(app) {
   const list = bus.tasks().slice(0, 30);
   const box = sec('🤝 Współpraca agentów',
     h('div', { class: 'muted' }, 'Agenci przekazują sobie zadania i sprawdzają nawzajem wyniki. Żaden nie zatwierdza własnej pracy, nie poszerza uprawnień i nie wysyła niczego do ludzi — takie sprawy trafiają do Ciebie.'),
-    h('div', { class: 'row', 'data-bus-summary': '' }, h('span', { class: `badge ${sm.enabled ? 'ok' : 'bad'}` }, sm.enabled ? 'włączona' : 'ZATRZYMANA'), h('span', { class: 'muted grow' }, ` otwarte: ${sm.open} · u Ciebie: ${sm.escalations} · do weryfikacji: ${sm.toVerify} · zablokowane: ${sm.blocked}`),
+    h('div', { 'data-bus-summary': '' }, h('span', { class: `badge ${sm.enabled ? 'ok' : 'bad'}` }, sm.enabled ? 'włączona' : 'ZATRZYMANA'), h('div', { class: 'muted', style: 'margin:4px 0' }, `otwarte: ${sm.open} · u Ciebie: ${sm.escalations} · do weryfikacji: ${sm.toVerify} · zablokowane: ${sm.blocked}`)),
+    h('div', { class: 'row', style: 'gap:6px' },
       sm.enabled ? h('button', { class: 'danger shrink', 'data-bus-stop': '', onclick: () => run('Zatrzymuję…', () => bus.stopAll()) }, '⏹ STOP agentów')
         : h('button', { class: 'shrink', onclick: async () => { if (await app.pinGate('Wznowienie współpracy agentów — PIN')) run('Wznawiam…', () => bus.setEnabled(true, { authorized: true })); } }, 'Wznów (PIN)')),
     active.length < 1 ? h('div', { class: 'muted' }, 'Aktywuj co najmniej jedną reprezentację, aby przekazywać zadania.') : h('details', { open: !list.length }, h('summary', {}, 'Przekaż zadanie'),
