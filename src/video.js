@@ -119,12 +119,13 @@ export async function record({ text, lang, audioBlob = null, avatar, background 
     if (background === 'zdjecie' && bgImage) { const s = Math.max(W / bgImage.width, H / bgImage.height); g.drawImage(bgImage, (W - bgImage.width * s) / 2, (H - bgImage.height * s) / 2, bgImage.width * s, bgImage.height * s); }
     if (analyser) { analyser.getFloatTimeDomainData(data); let sum = 0; for (const v of data) sum += v * v; const lvl = Math.min(1, Math.sqrt(sum / data.length) * 6); avatar.setAudioLevel?.(lvl); avatar.setState?.({ speaking: lvl > 0.04 }); } else avatar.setState?.({ speaking: ms < durationMs });
     avatar.renderAt?.(now);
-    const side = Math.min(W, H * (format === 'pion' ? 0.62 : 0.86)); const ax = (W - side) / 2, ay = format === 'pion' ? H * 0.12 : (H - side) / 2;
+    // rc.6: w poziomie postać wyżej i mniejsza, a napisy w pasie pod nią — napisy nie zasłaniają twarzy ani ust
+    const land = W > H; const side = Math.min(W, H * (format === 'pion' ? 0.62 : land ? 0.74 : 0.86)); const ax = (W - side) / 2, ay = format === 'pion' ? H * 0.12 : land ? H * 0.04 : (H - side) / 2;
     try { g.drawImage(av, ax, ay, side, side); } catch { /* płótno postaci jeszcze nie gotowe */ }
     if (captions && ms < durationMs) {
-      g.font = `600 ${Math.round(W / 24)}px system-ui, sans-serif`; const lines = wrap(g, captionAt(text, ms, durationMs), W * 0.86);
-      const lh = Math.round(W / 18); const y0 = H - lh * (lines.length + 1.6);
-      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W * 0.05, y0 - lh * 0.9, W * 0.9, lh * lines.length + lh * 0.5);
+      const base = Math.min(W, H); g.font = `600 ${Math.round(base / 24)}px system-ui, sans-serif`; const lines = wrap(g, captionAt(text, ms, durationMs), W * (land ? 0.72 : 0.86)).slice(0, 3);
+      const lh = Math.round(base / 16); const y0 = H - lh * (lines.length + (land ? 0.7 : 1.6));
+      g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(W * (land ? 0.12 : 0.05), y0 - lh * 0.9, W * (land ? 0.76 : 0.9), lh * lines.length + lh * 0.5);
       g.fillStyle = '#fff'; g.textAlign = 'center'; lines.forEach((l, i) => g.fillText(l, W / 2, y0 + i * lh));
     }
     // trwałe oznaczenie AI (nie da się wyłączyć)

@@ -212,7 +212,7 @@ function videoBox(app, d, run) {
       d.video_link ? h('span', { class: 'muted grow' }, `🔗 ${d.video_link} · wygasa ${fmtDate(d.video_drive?.expires_at)}`) : null,
       d.video_link ? h('button', { onclick: () => run('Cofam dostęp…', () => vm.revokeVideoLink(d.id)) }, 'Cofnij dostęp do filmu')
         : gmailAcc ? h('button', { 'data-share-link': '', onclick: () => run('Wysyłam film na Twój Dysk Google…', () => vm.shareVideoLink(d.id, gmailAcc.id)) }, '🔗 Dodaj odnośnik do filmu (Dysk, 30 dni)') : h('span', { class: 'muted' }, 'Film pójdzie jako załącznik MP4. Odnośnik wymaga połączonego konta Google.')) : null,
-    h('div', { class: 'muted' }, `Na filmie stały znak: „Cyfrowa reprezentacja AI · ${owner}”. Postać to animowany model 3D z Twojego skanu — nie fotorealistyczny klon.`));
+    h('div', { class: 'muted' }, `Na filmie stały znak: „Cyfrowa reprezentacja AI · ${owner}”. Postać to ${app.prefs().avatarMode === '3d' ? 'animowany model 3D z Twojego skanu' : 'animowany portret 2.5D z Twojego zdjęcia'} — nie fotorealistyczny klon.`));
 }
 
 function previewBox(app) {
