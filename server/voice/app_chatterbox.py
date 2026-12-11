@@ -2,6 +2,7 @@
 Ten sam interfejs co app.py (/health, /diag, /tts, /enroll, DELETE /voice), te same zabezpieczenia (token, kolejka, limity),
 to samo dzielenie tekstu i ten sam katalog próbek. Podmieniany jest wyłącznie silnik syntezy.
 Uruchomienie: uvicorn app_chatterbox:app --host 0.0.0.0 --port 7860   (osobne środowisko: venv-chatterbox, torch 2.6)
+Chmura (Cloud Run itp.): uvicorn app_cloud:app — próbki tylko w pamięci, leniwy model, twardy limit wydatków.
 Uwaga: każde nagranie Chatterbox zawiera niesłyszalny znak wodny PerTh — zgodne z zasadą oznaczania treści AI."""
 import os, glob
 import numpy as np, soundfile as sf
@@ -14,8 +15,16 @@ REF_SECONDS = 12.0
 class ChatterboxAdapter:
     """Udaje interfejs XTTS używany przez app.py: get_conditioning_latents(...) i inference(...)."""
     def __init__(self):
-        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
-        self.m = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS as M
+        # rc.6: wybór wag T3 — "v3" (Chatterbox Multilingual V3, zalecany przez Resemble AI) albo "v2" (poprzedni).
+        # ALTER_CBX_DIR = katalog z wagami wbudowanymi w obraz (chmura: bez pobierania przy starcie).
+        t3 = os.environ.get("ALTER_CBX_T3", "v3"); d = os.environ.get("ALTER_CBX_DIR", "")
+        try:
+            self.m = M.from_local(d, "cpu", t3_model=t3) if d else M.from_pretrained(device="cpu", t3_model=t3)
+        except TypeError:   # starsza biblioteka (pip 0.1.7) zna tylko V2
+            if t3 != "v2": raise RuntimeError("Zainstalowana biblioteka chatterbox nie obsługuje wag V3 — zainstaluj wersję z repozytorium (commit z requirements-cloud.txt) albo ustaw ALTER_CBX_T3=v2")
+            self.m = M.from_local(d, "cpu") if d else M.from_pretrained(device="cpu")
+        base.ENGINE["weights"] = f"t3_mtl23ls_{t3}"
         self.sr = self.m.sr
         self.ref = None
 

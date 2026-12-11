@@ -22,6 +22,7 @@ import * as mail2 from './ui/mail2.js';
 import * as scan2 from './ui/scan2.js';
 import * as latency from './latency.js';
 import * as extra2 from './ui/extra2.js';
+import * as cloud2 from './ui/cloud2.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -212,6 +213,7 @@ const DRAWER = [
   ]],
   ['CENTRUM STWÓRCY', [
     ['creator', '⛨', 'Centrum Stwórcy', 'Uprawnienia, blokady integracji, wersje, kopie, eksport, linki, koszty, wyłącznik.'],
+    ['infra', '☁', 'Infrastruktura (chmura)', 'Serwer głosu w Google Cloud: stan, koszty i limit, start, stop, diagnostyka, wersje, STOP awaryjny — z telefonu.'],
     ['guardian', '🛡', 'Bezpieczeństwo', 'Wyłącznik, blokada, ochrona instrukcji, trwałe usuwanie danych.'],
     ['updates', '↻', 'Aktualizacje', 'Wersja, migracje danych, moduły i powrót do stanu sprzed aktualizacji.'],
     ['settings', '⚙', 'Ustawienia', 'Wygląd (jasny/ciemny), mowa, powiadomienia, kopia danych.'],
@@ -295,7 +297,7 @@ function makeVideoAvatar0(canvas, framing = 'head') {
 }
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { weekly: extra2.renderWeekly(app), academy: extra2.renderAcademy(app), interpreter: extra2.renderInterpreter(app), scanners: scan2.renderScanners(app), mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
+function registerScreens() { Object.assign(SCREENS, { infra: cloud2.renderInfra(app), weekly: extra2.renderWeekly(app), academy: extra2.renderAcademy(app), interpreter: extra2.renderInterpreter(app), scanners: scan2.renderScanners(app), mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -1171,7 +1173,7 @@ function renderApiHub(m) {
         h('button', { onclick: async (e) => {
           if (!confirm('Zgoda: wysłać to nagranie Twojego głosu na Twój serwer głosu, aby rozwinąć klon?')) return;
           e.target.disabled = true; e.target.textContent = 'Wysyłam…';
-          try { const r = await apihub.enrollVoice(await store.readMedia(v.id), v.mime || 'audio/ogg', 'glos'); e.target.textContent = `✓ +${r.added_seconds} s (razem ${r.seconds} s)`; } catch (er) { e.target.textContent = 'Błąd'; toast(er.message); e.target.disabled = false; }
+          try { const r = await apihub.enrollVoice(await store.readMedia(v.id), v.mime || 'audio/ogg', 'glos', v.id); e.target.textContent = `✓ +${r.added_seconds} s (razem ${r.seconds} s)`; } catch (er) { e.target.textContent = 'Błąd'; toast(er.message); e.target.disabled = false; }
         } }, 'Dodaj do klonu'))) : h('div', { class: 'muted' }, 'Brak nagrań. Nagraj głos w ☰ → Zdjęcia i nagrania.')),
     h('div', { class: 'card' }, h('b', {}, '👂 Słuch (rozpoznawanie mowy)'), h('div', { class: 'muted', style: 'margin:4px 0' }, 'Język, w którym mówisz do ALTER.'), sttSel),
     h('div', { class: 'card' }, h('b', {}, '✦ Modele (mózg)'), Object.entries(PROVIDERS).map(([k, p]) => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.label), h('span', { class: `badge ${engine.keys()[k] ? 'green' : ''}` }, engine.keys()[k] ? 'klucz ✓' : 'brak klucza'))),

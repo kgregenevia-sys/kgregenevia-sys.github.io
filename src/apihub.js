@@ -38,18 +38,23 @@ export const activeEngine = (type) => hub().active[type];
 // ---------- ALTER Voice Server (Twój klon głosu) ----------
 export function voiceServer() {
   if ((store.get('settings', 'blockedIntegrations')?.value || {}).voice) return null;
+  // rc.6: serwer głosu w chmurze (Cloud Run) — adres i uwierzytelnienie z modułu Infrastruktura
+  const cc = store.get('settings', 'cloudInfra')?.value;
+  if (cc?.useForVoice && cc.provider === 'gcp-cloudrun' && cc.url) return { url: cc.url.replace(/\/$/, ''), token: '', cloud: true };
   const c = engineConfig('alter-voice');
   return c.url ? { url: c.url.replace(/\/$/, ''), token: c.token || '' } : null;
 }
 
 const authHeaders = (vs) => (vs.token ? { authorization: `Bearer ${vs.token}`, 'x-alter-token': vs.token } : {});
+/** Nagłówki dla serwera głosu: własny serwer — token; chmura — token tożsamości Google + token aplikacji (z Secret Manager). */
+async function hdrs(vs) { if (!vs.cloud) return authHeaders(vs); return (await import('./cloud.js')).voiceHeaders(vs.url); }
 
 export async function voiceServerHealth() {
   const vs = voiceServer();
   if (!vs) return { ok: false, reason: 'brak adresu serwera' };
   const { request } = await import('./net.js');
   try {
-    const r = await request(`${vs.url}/health`, { headers: authHeaders(vs), timeoutMs: 15000 });
+    const r = await request(`${vs.url}/health`, { headers: await hdrs(vs), timeoutMs: vs.cloud ? 120000 : 15000 });
     const d = r.data || {}; await store.setSetting('voiceHealth', { engine: d.engine, license: d.license, commercial_use: d.commercial_use ?? null, languages: d.languages || [], at: new Date().toISOString() });
     return { ok: true, ...d };
   }
@@ -68,20 +73,26 @@ export async function synthMyVoice(text, lang, { signal, style = null, speed = n
   const bh = await import('./behavior.js'); const prof = bh.liveSettings().voice; const fix = bh.voiceCorrection();
   const sp = speed ?? hub().voiceSpeed ?? (prof ? Math.round(prof.speed * (fix || 1) * 100) / 100 : fix || null);
   const json = { text, language: lang, style: style || hub().voiceStyle || prof?.style || 'naturalny', ...(sp ? { speed: Math.max(0.7, Math.min(1.4, sp)) } : {}) };
-  const call = () => request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json, raw: true, timeoutMs: 300000 });
+  const H0 = await hdrs(vs); const call = () => request(`${vs.url}/tts`, { method: 'POST', headers: H0, json, raw: true, timeoutMs: 600000 });
   try {
     try { r = await call(); }
     catch (e) { // serwer zajęty (kolejka pełna) albo chwilowo bez sieci → jedno ponowienie po wskazanym czasie
+      if (e.status === 409 && vs.cloud) { await reenrollCloud(); r = await call(); return finishSynth(r, text, lang, t0, vs); }   // chmura nie przechowuje próbek — dosyłamy je i ponawiamy
       if (e.status !== 429 && !e.network) throw e;
       const ra = Number(Object.entries(e.headers || {}).find(([k]) => k.toLowerCase() === 'retry-after')?.[1]) || 8;
       await new Promise((res) => setTimeout(res, Math.min(20, ra) * 1000)); r = await call();
     }
-  } catch (e) { let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
+  } catch (e) { if (e.code) throw e; let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
+  return finishSynth(r, text, lang, t0, vs);
+}
+async function finishSynth(r, text, lang, t0, vs) {
   const blob = new Blob([r.data], { type: 'audio/wav' });
   const H = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const hd = (k) => Number(H[k.toLowerCase()] || 0);
   const quality = { serverMs: hd('X-Synth-Ms'), seconds: hd('X-Audio-Seconds'), rms: hd('X-Audio-Rms'), peak: hd('X-Audio-Peak'), clipping: hd('X-Audio-Clipping') };
-  await store.put('costs', { provider: 'alter-voice', model: 'xtts-v2', input: text.length, output: 0, usd: 0, purpose: 'tts', lang, ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
+  const vh = store.get('settings', 'voiceHealth')?.value; let usd = 0;
+  if (vs.cloud) { const c = await import('./cloud.js'); usd = Math.round(((quality.serverMs || (performance.now() - t0)) / 1000) * c.rate() * 10000) / 10000; }
+  await store.put('costs', { provider: vs.cloud ? 'alter-voice-cloud' : 'alter-voice', model: vh?.engine || 'alter-voice', input: text.length, output: 0, usd, purpose: 'tts', lang, ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
   (await import('./latency.js')).recordClone(lang, { ok: quality.seconds > 0.3 && quality.rms > 0.003, ms: Math.round(performance.now() - t0), seconds: quality.seconds }).catch(() => {});
   return { blob, latencyMs: Math.round(performance.now() - t0), quality };
 }
@@ -111,27 +122,41 @@ export function languageStatus(serverLangs = []) {
 export async function voiceDiag() {
   const vs = voiceServer(); if (!vs) return { ok: false, reason: 'brak adresu serwera' };
   const { request } = await import('./net.js');
-  try { const r = await request(`${vs.url}/diag`, { headers: authHeaders(vs), timeoutMs: 15000 }); return { ok: true, ...(r.data || {}) }; } catch (e) { return { ok: false, reason: e.status ? `HTTP ${e.status}` : e.message }; }
+  try { const r = await request(`${vs.url}/diag`, { headers: await hdrs(vs), timeoutMs: vs.cloud ? 120000 : 15000 }); return { ok: true, ...(r.data || {}) }; } catch (e) { return { ok: false, reason: e.status ? `HTTP ${e.status}` : e.message }; }
 }
 /** Usunięcie wszystkich próbek głosu na serwerze (nieodwracalne; w aplikacji poprzedzone PIN-em). */
 export async function deleteVoiceSamples() {
   const vs = voiceServer(); if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
-  const r = await fetch(`${vs.url}/voice?confirm=USUN`, { method: 'DELETE', headers: authHeaders(vs) });
+  const r = await fetch(`${vs.url}/voice?confirm=USUN`, { method: 'DELETE', headers: await hdrs(vs) });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
   await store.setSetting('voiceLangTests', {}); await store.logEvent('voice.samples_deleted', { deleted: j.deleted });
   return j;
 }
 
 /** Dodanie nagrania do profilu głosu na serwerze — wyłącznie po wyraźnej zgodzie właściciela (consent=tak). */
-export async function enrollVoice(bytes, mime = 'audio/ogg', name = 'probka') {
+export async function enrollVoice(bytes, mime = 'audio/ogg', name = 'probka', mediaId = null) {
   const vs = voiceServer();
   if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
+  if (vs.cloud && !(await import('./cloud.js')).consent()) throw Object.assign(new Error('Brak Twojej zgody na przetwarzanie próbek głosu w chmurze — zobacz ☰ → Infrastruktura → Dane biometryczne.'), { code: 'CONSENT' });
   const ext = mime.includes('wav') ? 'wav' : mime.includes('mp4') || mime.includes('m4a') ? 'm4a' : mime.includes('webm') ? 'webm' : mime.includes('mpeg') ? 'mp3' : 'ogg';
   const fd = new FormData();
   fd.append('file', new Blob([bytes], { type: mime }), `${name}.${ext}`);
-  const r = await fetch(`${vs.url}/enroll?consent=tak`, { method: 'POST', body: fd, headers: authHeaders(vs) });
+  const r = await fetch(`${vs.url}/enroll?consent=tak`, { method: 'POST', body: fd, headers: await hdrs(vs) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
-  await store.logEvent('voice.enrolled', { seconds: j.added_seconds, total: j.seconds });
+  if (mediaId) { const ids = new Set(profileSamples()); ids.add(mediaId); await store.setSetting('voiceProfileSamples', [...ids]); }
+  await store.logEvent('voice.enrolled', { seconds: j.added_seconds, total: j.seconds, cloud: !!vs.cloud });
   return j;
+}
+/** Nagrania, które zgodziłeś się dołączyć do klonu (identyfikatory w zaszyfrowanej bazie telefonu). */
+export const profileSamples = () => store.get('settings', 'voiceProfileSamples')?.value || [];
+/** Chmura trzyma próbki tylko w pamięci instancji — po jej wyłączeniu aplikacja dosyła je sama (za Twoją zgodą). */
+export async function reenrollCloud() {
+  const c = await import('./cloud.js');
+  if (!c.consent()) throw Object.assign(new Error('Serwer głosu w chmurze nie ma Twoich próbek, a zgoda na ich przesłanie nie została udzielona (☰ → Infrastruktura).'), { code: 'CONSENT' });
+  const ids = profileSamples().filter((id) => store.get('media', id));
+  if (!ids.length) throw Object.assign(new Error('Brak nagrań w profilu głosu do przesłania — dodaj je w „Mój głos”.'), { code: 'NO_SAMPLES' });
+  let n = 0;
+  for (const id of ids) { const m = store.get('media', id); await enrollVoice(await store.readMedia(id), m.mime || 'audio/ogg', 'glos', id); n++; }
+  await store.logEvent('voice.cloud_reenrolled', { samples: n }); return n;
 }

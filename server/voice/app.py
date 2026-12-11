@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-VERSION = "rc5"
+VERSION = "rc6"
 TOKEN = os.environ.get("ALTER_TOKEN", "")
 VOICE_DIR = os.environ.get("VOICE_DIR", "/data/voice")
 MODEL_DIR = os.environ.get("XTTS_DIR", "")
@@ -43,6 +43,22 @@ state = {"model": None, "model_error": None, "latents": None, "samples": 0, "sec
 MAX_QUEUE = int(os.environ.get("ALTER_MAX_QUEUE", "3"))   # ile syntez może czekać naraz (reszta: 429 + Retry-After)
 MAX_UPLOAD = 25 * 1024 * 1024                              # największe nagranie do /enroll
 _waiting = 0; _wlock = threading.Lock()
+# rc.6: tryb chmurowy. LAZY — model ładowany dopiero przy pierwszej pracy (odrzucone żądanie nie uruchamia modelu).
+# HOOKS — miejsca, w które tryb chmurowy (app_cloud.py) wpina twardy limit wydatków i licznik zużycia.
+LAZY = os.environ.get("ALTER_LAZY_MODEL") == "1"
+HOOKS = {"before": lambda kind: None, "after": lambda kind, seconds: None, "info": lambda: None}
+_mlock = threading.Lock()
+
+
+def ensure_model():
+    """Ładuje model, jeśli jeszcze nie jest załadowany (tryb leniwy). Zwraca True, gdy model jest gotowy."""
+    if state["model"] is not None: return True
+    with _mlock:
+        if state["model"] is None:
+            try: state["model"] = load_model(); state["model_error"] = None
+            except Exception as e: state["model_error"] = f"{type(e).__name__}: {e}"[:300]; return False
+    refresh_latents()
+    return True
 
 def auth(authorization: str | None, alter_token: str | None = None):
     # Authorization: Bearer <token> albo X-Alter-Token (prywatny HF Space zużywa nagłówek Authorization na swój token).
@@ -66,10 +82,20 @@ def cleanup_temp(max_age_s: int = 3600) -> int:
 
 def clean_audio(src: str, dst: str):
     """Oczyszczanie: filtr pasmowy, redukcja szumu, cisza, głośność."""
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-af",
-                    "highpass=f=70,lowpass=f=9000,afftdn=nf=-25,"
-                    "silenceremove=start_periods=1:start_silence=0.2:start_threshold=-45dB:stop_periods=-1:stop_duration=0.6:stop_threshold=-45dB,"
-                    "loudnorm=I=-18:TP=-2:LRA=9", "-ac", "1", "-ar", "24000", dst], check=True)
+    # rc.6: dwa przebiegi zamiast jednego łańcucha — ffmpeg 6.1 potrafi zawiesić się na silenceremove→loudnorm
+    # w jednym grafie (sprawdzone). Po wycięciu ciszy sprawdzamy, czy w nagraniu w ogóle jest mowa.
+    mid = dst + ".mid.wav"
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-af",
+                        "highpass=f=70,lowpass=f=9000,afftdn=nf=-25,"
+                        "silenceremove=start_periods=1:start_silence=0.2:start_threshold=-45dB:stop_periods=-1:stop_duration=0.6:stop_threshold=-45dB",
+                        "-ac", "1", "-ar", "24000", mid], check=True, stdin=subprocess.DEVNULL, timeout=180)
+        if sf.info(mid).duration < 1.0:
+            raise HTTPException(422, "Nagranie nie zawiera wystarczająco dużo mowy (po usunięciu ciszy < 1 s)")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", mid, "-af", "loudnorm=I=-18:TP=-2:LRA=9", "-ac", "1", "-ar", "24000", dst],
+                       check=True, stdin=subprocess.DEVNULL, timeout=180)
+    finally:
+        if os.path.exists(mid): os.unlink(mid)
 
 
 def load_model():
@@ -119,8 +145,9 @@ def refresh_latents():
 def startup():
     os.makedirs(VOICE_DIR, exist_ok=True)
     state["temp_cleaned"] = cleanup_temp()
-    try: state["model"] = load_model()
-    except Exception as e: state["model_error"] = f"{type(e).__name__}: {e}"[:300]
+    if not LAZY:
+        try: state["model"] = load_model()
+        except Exception as e: state["model_error"] = f"{type(e).__name__}: {e}"[:300]
     refresh_latents()
 
 
@@ -140,7 +167,8 @@ def health(authorization: str | None = Header(None), x_alter_token: str | None =
     return {"ok": state["latents"] is not None, "version": VERSION, "engine": ENGINE["name"], "license": ENGINE["license"], "languages": LANGS, "styles": list(STYLES),
             "model_loaded": state["model"] is not None, "model_error": state["model_error"], "samples": state["samples"], "seconds": state["seconds"],
             "missing_samples": state["missing"], "warnings": warnings(), "last_error": state["last_error"], "stats": state["stats"], "started_at": state["started_at"],
-            "queue": _waiting, "max_queue": MAX_QUEUE, "commercial_use": ENGINE["commercial_use"], "license_note": ENGINE["license_note"]}
+            "queue": _waiting, "max_queue": MAX_QUEUE, "commercial_use": ENGINE["commercial_use"], "license_note": ENGINE["license_note"],
+            "lazy_model": LAZY, "weights": ENGINE.get("weights"), "cloud": HOOKS["info"]()}
 
 
 @app.get("/diag")
@@ -203,6 +231,20 @@ def split_text(text: str, lang: str) -> list[str]:
 @app.post("/tts")
 def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
+    HOOKS["before"]("tts")
+    t_hook = time.time()
+    try:
+        return _tts(req)
+    finally:
+        HOOKS["after"]("tts", time.time() - t_hook)
+
+
+def _tts(req: TTSReq):
+    if LAZY and state["model"] is None:
+        # tanie odmowy PRZED załadowaniem modelu: brak próbek (aplikacja dośle je sama) albo nieobsługiwany język
+        if not glob.glob(os.path.join(VOICE_DIR, "clean_*.wav")): raise HTTPException(409, "Brak próbek głosu — wyślij nagrania na /enroll")
+        if {"zh": "zh-cn"}.get(req.language, req.language) not in LANGS: raise HTTPException(400, f"Nieobsługiwany język: {req.language}")
+        ensure_model()
     if state["model"] is None:
         state["last_error"] = {"at": now(), "error": f"Model głosu nie jest załadowany: {state['model_error']}"}; raise HTTPException(503, state["last_error"]["error"])
     if state["latents"] is None:
@@ -251,6 +293,15 @@ def _synth(req, lang, st, speed):
 async def enroll(file: UploadFile = File(...), consent: str = "", authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
     if consent != "tak": raise HTTPException(400, "Brak zgody właściciela na użycie nagrania do klonu głosu (consent=tak)")
+    HOOKS["before"]("enroll")
+    t_hook = time.time()
+    try:
+        return await _enroll(file)
+    finally:
+        HOOKS["after"]("enroll", time.time() - t_hook)
+
+
+async def _enroll(file: UploadFile):
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD: raise HTTPException(413, "Nagranie za duże (maks. 25 MB)")
     with tempfile.NamedTemporaryFile(prefix="alter-voice-", suffix=os.path.splitext(file.filename or "a.wav")[1] or ".bin", delete=False) as tmp:
@@ -262,7 +313,8 @@ async def enroll(file: UploadFile = File(...), consent: str = "", authorization:
     finally: os.unlink(src)
     dur = sf.info(dst).duration
     man = read_manifest(); man.setdefault("samples", []).append({"file": os.path.basename(dst), "seconds": round(dur, 1), "added_at": now(), "sha256": hashlib.sha256(open(dst, "rb").read()).hexdigest()}); write_manifest(man)
-    refresh_latents()
+    if LAZY and state["model"] is None: ensure_model()   # wczytuje model i od razu liczy wzorzec głosu z nowej próbki
+    else: refresh_latents()
     return {"ok": True, "added_seconds": round(dur, 1), "samples": state["samples"], "seconds": state["seconds"]}
 
 
