@@ -232,10 +232,14 @@ const numVariants = (v) => { const n = Number(String(v).replace(',', '.')); if (
 function sentToday(a) { const day = now().slice(0, 10); return (a.sent_today || {})[day] || 0; }
 
 /** Kontrola szkicu: odbiorcy, limity domeny, poufność, rozmiar, brakujące załączniki. → { ok, errors, warnings } */
+/** Miejsca, w których model zostawił lukę zamiast zmyślać (np. „[UZUPEŁNIJ: cena]”). */
+export function placeholders(text) { return [...String(text || '').matchAll(/\[(?:UZUPEŁNIJ|UZUPELNIJ|TODO|FILL|XXX)[^\]]*\]/gi)].map((m) => m[0]); }
 export function preflight(id) {
   const d = message(id); const a = account(d.account_id); const errors = []; const warnings = [];
   const rec = [...d.to, ...(d.cc || []), ...(d.bcc || [])];
   if (!d.to.length) errors.push('Brak odbiorcy.');
+  const holes = placeholders(`${d.subject || ''}\n${d.text || ''}\n${d.script || ''}`);
+  if (holes.length) errors.push(`Treść zawiera miejsca do uzupełnienia (${holes.slice(0, 3).join('; ')}) — ALTER nie zgaduje cen, terminów ani zobowiązań. Uzupełnij je przed wysyłką.`);
   if (d.video_id && d.video_codec && !d.video_codec.universal && !d.video_link) warnings.push(`Film: ${d.video_codec.label} — ${d.video_codec.note}.`);
   for (const r of rec) if (!isEmail(r)) errors.push(`Nieprawidłowy adres: ${r}`);
   const L = LIMITS[a.kind];

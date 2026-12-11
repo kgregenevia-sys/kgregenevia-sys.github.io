@@ -9,7 +9,7 @@ rc.3: manifest próbek (po restarcie serwer wie, ilu próbek się spodziewa, i z
 usuwanie próbek na żądanie (DELETE /voice), metryki jakości nagrania w nagłówkach, tryby głosu (tempo, intonacja,
 stanowczość), statystyki czasu generowania per język, ostatni błąd.
 """
-import io, os, glob, json, shutil, subprocess, tempfile, time, threading, hashlib, datetime
+import io, os, re, glob, json, shutil, subprocess, tempfile, time, threading, hashlib, datetime
 os.environ.setdefault("COQUI_TOS_AGREED", "1")
 import numpy as np, soundfile as sf, torch
 from fastapi import FastAPI, Header, HTTPException, UploadFile, File
@@ -137,6 +137,47 @@ class TTSReq(BaseModel):
     style: str = "naturalny"
 
 
+# Limity znaków XTTS-v2 na jedno wywołanie (tokenizer.char_limits) — z zapasem. Dłuższy tekst dzielimy sami,
+# bez spaCy (wbudowane dzielenie XTTS wymaga spaCy, którego nie instalujemy — ciężka zależność).
+CHAR_LIMIT = {"en": 240, "de": 240, "fr": 260, "es": 230, "it": 200, "pt": 195, "pl": 210, "ar": 155, "zh-cn": 75, "ja": 65,
+              "hu": 210, "ko": 90, "cs": 175, "ru": 170, "nl": 240, "tr": 215, "hi": 140}
+_SENT = re.compile(r"(?<=[.!?…。！？])\s+|(?<=[。！？])|\n+")
+_SOFT = re.compile(r"(?<=[,;:—–])\s+|(?<=[、，；])")
+
+def split_text(text: str, lang: str) -> list[str]:
+    """Zdania ≤ limitu języka; za długie zdanie → po przecinkach → po słowach (lub znakach dla zh/ja)."""
+    lim = CHAR_LIMIT.get(lang, 200); out: list[str] = []; sp = "" if lang in ("zh-cn", "ja") else " "
+    def push(part: str):
+        part = part.strip()
+        if not part: return
+        if len(part) <= lim: out.append(part); return
+        pieces = [x for x in _SOFT.split(part) if x.strip()]
+        if len(pieces) > 1:
+            cur = ""
+            for x in pieces:
+                if cur and len(cur) + 1 + len(x) > lim: push(cur); cur = x
+                else: cur = f"{cur}{sp}{x}".strip() if cur else x
+            push(cur) if len(cur) <= lim else hard(cur); return
+        hard(part)
+    def hard(part: str):
+        if " " in part.strip():
+            cur = ""
+            for w in part.split():
+                if cur and len(cur) + 1 + len(w) > lim: out.append(cur); cur = w
+                else: cur = f"{cur} {w}" if cur else w
+            if cur: out.append(cur[:lim])
+        else:
+            out.extend(part[i:i + lim] for i in range(0, len(part), lim))
+    for sent in _SENT.split(text):
+        push(sent)
+    # łączenie krótkich zdań (mniej wywołań = szybciej i płynniej)
+    merged: list[str] = []
+    for x in out:
+        if merged and len(merged[-1]) + 1 + len(x) <= lim: merged[-1] = f"{merged[-1]}{sp}{x}"
+        else: merged.append(x)
+    return merged
+
+
 @app.post("/tts")
 def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
     auth(authorization, x_alter_token)
@@ -153,16 +194,23 @@ def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: st
     try:
         with _lock:
             gpt, spk = state["latents"]
-            out = state["model"].inference(text, lang, gpt, spk, temperature=st["temperature"], speed=speed, enable_text_splitting=True)
+            parts = split_text(text, lang); pause = np.zeros(int(24000 * 0.14), dtype=np.float32); chunks = []
+            for i, part in enumerate(parts):
+                o = state["model"].inference(part, lang, gpt, spk, temperature=st["temperature"], speed=speed, enable_text_splitting=False)
+                w = np.asarray(o["wav"], dtype=np.float32)
+                f = min(240, len(w) // 4)
+                if f: w[:f] *= np.linspace(0, 1, f, dtype=np.float32); w[-f:] *= np.linspace(1, 0, f, dtype=np.float32)
+                chunks.append(w)
+                if i < len(parts) - 1: chunks.append(pause)
     except Exception as e:
         state["last_error"] = {"at": now(), "error": f"{type(e).__name__}: {e}"[:300], "language": lang}; raise HTTPException(500, state["last_error"]["error"])
-    wav = np.asarray(out["wav"], dtype=np.float32); ms = int((time.time() - t0) * 1000)
+    wav = np.concatenate(chunks) if chunks else np.zeros(1, dtype=np.float32); ms = int((time.time() - t0) * 1000)
     secs = len(wav) / 24000; rms = float(np.sqrt(np.mean(wav ** 2))) if len(wav) else 0.0; peak = float(np.max(np.abs(wav))) if len(wav) else 0.0
     clip = float(np.mean(np.abs(wav) > 0.99)) if len(wav) else 0.0
     s = state["stats"].setdefault(lang, {"count": 0, "avg_ms": 0, "last_ms": 0, "last_ok_at": None})
     s["avg_ms"] = int((s["avg_ms"] * s["count"] + ms) / (s["count"] + 1)); s["count"] += 1; s["last_ms"] = ms; s["last_ok_at"] = now()
     buf = io.BytesIO(); sf.write(buf, wav, 24000, format="WAV")
-    return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Synth-Ms": str(ms), "X-Audio-Seconds": f"{secs:.2f}", "X-Audio-Rms": f"{rms:.4f}", "X-Audio-Peak": f"{peak:.3f}", "X-Audio-Clipping": f"{clip:.4f}", "X-Voice-Style": req.style})
+    return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Synth-Ms": str(ms), "X-Audio-Seconds": f"{secs:.2f}", "X-Audio-Rms": f"{rms:.4f}", "X-Audio-Peak": f"{peak:.3f}", "X-Audio-Clipping": f"{clip:.4f}", "X-Voice-Style": req.style, "X-Text-Parts": str(len(parts))})
 
 
 @app.post("/enroll")

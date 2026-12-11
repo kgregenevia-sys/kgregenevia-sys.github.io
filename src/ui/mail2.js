@@ -131,7 +131,7 @@ function threadView(app, ui, acc) {
 
 function draftEditor(app, ui, d) {
   const acc = mail.account(d.account_id); const accs = mail.accounts();
-  const save = (patch) => mail.updateDraft(d.id, patch).catch((e) => toast(e.message));
+  const save = (patch) => mail.updateDraft(d.id, patch).then(() => app.renderTab()).catch((e) => toast(e.message));
   const inp = (key, ph, val) => { const i = h('input', { placeholder: ph, value: val ?? '', 'data-d': key }); i.addEventListener('change', () => save({ [key]: i.value })); return i; };
   const from = h('select', { 'data-d': 'account', disabled: !!d.reply_of }, ...accs.map((a) => h('option', { value: a.id, selected: a.id === d.account_id }, `${a.display_name ? `${a.display_name} ` : ''}<${a.address}>`)));
   from.addEventListener('change', async () => { await save({ account_id: from.value }); app.ui.mail.acc = from.value; app.renderTab(); });

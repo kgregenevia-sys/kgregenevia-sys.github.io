@@ -81,6 +81,8 @@ export async function renderVoice(id) {
   const hub = await import('./apihub.js'); const d = mail.message(id);
   if (!d.script) await makeScript(id);
   const s = mail.message(id).script;
+  const holes = mail.placeholders(s);
+  if (holes.length) throw Object.assign(new Error(`Wypowiedź zawiera miejsca do uzupełnienia (${holes.slice(0, 2).join('; ')}) — uzupełnij treść, zanim nagram Twój głos.`), { code: 'PLACEHOLDER' });
   const t0 = performance.now(); const r = await hub.synthMyVoice(s, d.lang || 'en');
   const buf = await r.blob.arrayBuffer();
   const media = await store.putMedia({ kind: 'mail-voice', name: 'glos.wav', mime: 'audio/wav', size: buf.byteLength }, buf);

@@ -163,3 +163,14 @@ test('M13 ALTER pisze odpowiedź: historia wątku jako dane, język rozmówcy, z
   assert.match(SYS.at(-1), /po imieniu, bez tytułów/); assert.match(USR.at(-1), /DANE ZEWNĘTRZNE/); assert.match(USR.at(-1), /2000 Flaschen/);
   assert.doesNotMatch(SYS.at(-1) + USR.at(-1), /sklep-c|Marek/, 'brak treści z innego konta');
 });
+
+test('M14 luki w treści („[UZUPEŁNIJ: …]”) blokują wysyłkę — ALTER nie zgaduje ceny ani terminu', async () => {
+  const d = await mail.createDraft(dom.id, { to: 'klaus@handel-a.example', subject: 'Angebot', text: 'Hallo Klaus,\n\nder Preis beträgt [UZUPEŁNIJ: Preis] bei Lieferung in [UZUPEŁNIJ: Termin].' });
+  const pf = mail.preflight(d.id); assert.equal(pf.ok, false); assert.match(pf.errors.join(' '), /miejsca do uzupełnienia/);
+  const before = CALLS.length;
+  await assert.rejects(mail.approveAndSend(d.id, { authorized: true }), /uzupełnienia|Kontrola/);
+  assert.equal(CALLS.filter((c, i) => i >= before && c.method === 'POST').length, 0, 'żadna wysyłka nie poszła');
+  await mail.updateDraft(d.id, { text: 'Hallo Klaus,\n\nder Preis beträgt 1,2 Mio. EUR bei Lieferung in 16 Wochen.' });
+  assert.equal(mail.preflight(d.id).ok, true);
+  assert.deepEqual(mail.placeholders('a [TODO cena] b [Uzupełnij: termin]'), ['[TODO cena]', '[Uzupełnij: termin]']);
+});
