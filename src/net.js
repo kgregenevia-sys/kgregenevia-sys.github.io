@@ -17,6 +17,7 @@ export async function request(url, { method = 'GET', headers = {}, json, body, t
   if (n) {
     const r = await n.request({ url, method, headers: h, data: payload, connectTimeout: timeoutMs, readTimeout: timeoutMs, responseType: raw ? 'arraybuffer' : 'text' });
     let data = r.data; if (!raw && typeof data === 'string') { try { data = JSON.parse(data); } catch {} }
+    if (raw && typeof data === 'string') { const bin = atob(data); data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i); }
     return check({ status: r.status, data, headers: r.headers || {} }, url);
   }
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeoutMs);

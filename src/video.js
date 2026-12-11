@@ -17,7 +17,8 @@ export const FRAMING = { head: 'Głowa', bust: 'Głowa z tułowiem' };
 export const AI_LABEL = (name) => `Cyfrowa reprezentacja AI · ${name || 'właściciel'}`;
 
 export function pickMime() {
-  const c = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  // MP4 (H.264 + AAC) najpierw: odtwarzają go Gmail, Outlook, iPhone i Android bez instalowania czegokolwiek
+  const c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   return c.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || 'video/webm';
 }
 
@@ -39,22 +40,76 @@ export function captionAt(text, ms, durationMs) {
  * Nagrywanie: rysuje tło, postać, napisy i znak AI na płótnie wyjściowym i nagrywa je razem z dźwiękiem.
  * avatar: { canvas, renderAt?, setAudioLevel?, setState?, speakVisemes?, setFraming? } (Face3DAvatar albo PortraitAvatar).
  */
-export async function record({ text, lang, audioBlob = null, avatar, background = 'gabinet', format = 'pion', framing = 'head', captions = true, ownerName = '', bgImage = null, onFrame = null }) {
+// ---------- kodowanie H.264 (WebCodecs) — film odtwarzalny wszędzie (iPhone, Outlook, Gmail) ----------
+const avcLevel = (w, h) => (w * h <= 921_600 ? '1f' : w * h <= 2_097_152 ? '28' : '32');
+/** Najlepszy dostępny zestaw kodeków: H.264 + AAC (uniwersalny) → H.264 + Opus → null (wtedy MediaRecorder). */
+export async function pickCodecs(W, H, sampleRate = 48000, bitrate = 2_500_000) {
+  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  let video = null;
+  for (const prof of ['42', '4d', '64']) {
+    const codec = `avc1.${prof}00${avcLevel(W, H)}`;
+    try { if ((await VideoEncoder.isConfigSupported({ codec, width: W, height: H, bitrate, framerate: 30, avc: { format: 'avc' } })).supported) { video = codec; break; } } catch { /* następny profil */ }
+  }
+  if (!video) return null;
+  for (const [audio, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+    for (const sr of [sampleRate, 48000]) {
+      try { if ((await AudioEncoder.isConfigSupported({ codec: audio, sampleRate: sr, numberOfChannels: 1, bitrate: 96_000 })).supported) return { video, audio, mux, sampleRate: sr }; } catch { /* następny */ }
+    }
+  }
+  return { video, audio: null, mux: null, sampleRate: 0 };
+}
+async function resample(buf, rate) {
+  if (buf.sampleRate === rate) return buf.getChannelData(0);
+  const oc = new OfflineAudioContext(1, Math.ceil(buf.duration * rate), rate); const s = oc.createBufferSource(); s.buffer = buf; s.connect(oc.destination); s.start();
+  return (await oc.startRendering()).getChannelData(0);
+}
+async function makeMp4Encoder(W, H, codecs, bitrate) {
+  const { Muxer, ArrayBufferTarget } = await import('mp4-muxer');
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: 30 }, ...(codecs.mux ? { audio: { codec: codecs.mux, sampleRate: codecs.sampleRate, numberOfChannels: 1 } } : {}), fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+  let err = null;
+  const fixMeta = (m) => { const cs = m?.decoderConfig?.colorSpace; if (!cs) return m; return { ...m, decoderConfig: { ...m.decoderConfig, colorSpace: cs.primaries && cs.transfer && cs.matrix ? cs : { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } } }; };
+  const venc = new VideoEncoder({ output: (c, m) => { try { muxer.addVideoChunk(c, fixMeta(m)); } catch (e) { err = e; } }, error: (e) => { err = e; } });
+  venc.configure({ codec: codecs.video, width: W, height: H, bitrate, framerate: 30, latencyMode: 'quality', avc: { format: 'avc' } });
+  let last = -1, n = 0;
+  return {
+    frame(canvas, us) { if (err || venc.state !== 'configured' || us <= last) return; if (venc.encodeQueueSize > 8) return; last = us; const f = new VideoFrame(canvas, { timestamp: us, duration: 33_333 }); venc.encode(f, { keyFrame: n++ % 60 === 0 }); f.close(); },
+    async audio(buf) {
+      if (!codecs.mux || !buf) return;
+      const pcm = await resample(buf, codecs.sampleRate);
+      const aenc = new AudioEncoder({ output: (c, m) => { try { muxer.addAudioChunk(c, m); } catch (e) { err = e; } }, error: (e) => { err = e; } });
+      aenc.configure({ codec: codecs.audio, sampleRate: codecs.sampleRate, numberOfChannels: 1, bitrate: 96_000 });
+      const step = codecs.sampleRate / 10; // 100 ms
+      for (let i = 0; i < pcm.length; i += step) { const part = pcm.subarray(i, Math.min(pcm.length, i + step)); const ad = new AudioData({ format: 'f32-planar', sampleRate: codecs.sampleRate, numberOfFrames: part.length, numberOfChannels: 1, timestamp: Math.round((i / codecs.sampleRate) * 1e6), data: part }); aenc.encode(ad); ad.close(); }
+      await aenc.flush(); aenc.close();
+    },
+    async finish() { await venc.flush(); venc.close(); if (err) throw err; if (!n) throw new Error('Brak klatek filmu'); muxer.finalize(); return new Blob([target.buffer], { type: 'video/mp4' }); },
+    frames: () => n,
+  };
+}
+
+export async function record({ text, lang, audioBlob = null, avatar, background = 'gabinet', format = 'pion', framing = 'head', captions = true, ownerName = '', bgImage = null, onFrame = null, bitrate = 2_500_000, encoder = 'auto' }) {
   const F = FORMATS[format] || FORMATS.pion; const W = F.w, H = F.h;
   const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d');
   avatar.setFraming?.(framing);
-  let ac = null, src = null, analyser = null, dest = null, durationMs;
+  let ac = null, src = null, analyser = null, dest = null, durationMs, buf = null;
   if (audioBlob) {
     ac = new (window.AudioContext || window.webkitAudioContext)(); await ac.resume();
-    const buf = await ac.decodeAudioData(await audioBlob.arrayBuffer());
+    buf = await ac.decodeAudioData(await audioBlob.arrayBuffer());
     durationMs = Math.round(buf.duration * 1000);
     src = ac.createBufferSource(); src.buffer = buf; analyser = ac.createAnalyser(); analyser.fftSize = 1024; dest = ac.createMediaStreamDestination();
     src.connect(analyser); analyser.connect(dest);
   } else durationMs = Math.max(2500, Math.min(60000, String(text).length * 70));
-  const stream = out.captureStream(30);
-  if (dest) for (const t of dest.stream.getAudioTracks()) stream.addTrack(t);
-  const mime = pickMime(); const chunks = []; const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000 });
-  rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+  const codecs = encoder === 'mediarecorder' ? null : await pickCodecs(W, H, buf?.sampleRate || 48000, bitrate).catch(() => null);
+  const wc = codecs && (!buf || codecs.mux) ? await makeMp4Encoder(W, H, codecs, bitrate).catch(() => null) : null;
+  let mime, rec = null; const chunks = [];
+  if (wc) mime = `video/mp4;codecs=${codecs.video}${buf ? `,${codecs.audio}` : ''}`;
+  else {
+    const stream = out.captureStream(30);
+    if (dest) for (const t of dest.stream.getAudioTracks()) stream.addTrack(t);
+    mime = pickMime(); rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate, audioBitsPerSecond: 96_000 });
+    rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+  }
   const data = new Float32Array(analyser ? analyser.fftSize : 0);
   const av = avatar.canvas || avatar.c; const tl = visemeTimeline(text, lang, durationMs);
   let t0 = 0, raf = 0, frames = 0;
@@ -75,11 +130,22 @@ export async function record({ text, lang, audioBlob = null, avatar, background 
     // trwałe oznaczenie AI (nie da się wyłączyć)
     g.font = `600 ${Math.round(W / 34)}px system-ui, sans-serif`; g.textAlign = 'left'; const label = AI_LABEL(ownerName); const lw = g.measureText(label).width + 24;
     g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(14, 14, lw, Math.round(W / 22)); g.fillStyle = '#ffd27a'; g.fillText(label, 26, 14 + Math.round(W / 30));
-    frames++; onFrame?.(frames, ms);
+    frames++; if (wc && ms >= 0 && ms <= durationMs + 300) wc.frame(out, Math.round(ms * 1000)); onFrame?.(frames, ms, out);
   };
+  const done = () => { cancelAnimationFrame(raf); ac?.close(); avatar.setState?.({ speaking: false }); avatar.setAudioLevel?.(null); };
+  const info = (blob) => ({ blob, mime, durationMs, frames, width: W, height: H, withVoice: !!audioBlob, encoder: wc ? 'webcodecs' : 'mediarecorder', codecs: codecInfo(mime) });
+  if (wc) {
+    const audioJob = wc.audio(buf);
+    t0 = performance.now(); avatar.speakVisemes?.(tl, t0, durationMs);
+    if (src) src.start();
+    const loop = (now) => { draw(now); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
+    await new Promise((r) => setTimeout(r, durationMs + 400));
+    done(); await audioJob;
+    return info(await wc.finish());
+  }
   return new Promise((resolve, reject) => {
     rec.onerror = (e) => reject(e.error || new Error('Błąd nagrywania'));
-    rec.onstop = () => { cancelAnimationFrame(raf); ac?.close(); avatar.setState?.({ speaking: false }); avatar.setAudioLevel?.(null); resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), mime, durationMs, frames, width: W, height: H, withVoice: !!audioBlob }); };
+    rec.onstop = () => { done(); resolve(info(new Blob(chunks, { type: mime.split(';')[0] }))); };
     rec.start(250); t0 = performance.now(); avatar.speakVisemes?.(tl, t0, durationMs);
     if (src) src.start();
     const loop = (now) => { draw(now); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
@@ -87,10 +153,21 @@ export async function record({ text, lang, audioBlob = null, avatar, background 
   });
 }
 
+/** Co naprawdę jest w pliku: kontener + kodeki i czy film odtworzy się u każdego odbiorcy. */
+export function codecInfo(mime) {
+  const m = String(mime || ''); const container = m.includes('mp4') ? 'mp4' : m.includes('webm') ? 'webm' : '?';
+  const video = /avc1|h264/i.test(m) ? 'h264' : /vp9/i.test(m) ? 'vp9' : /vp8/i.test(m) ? 'vp8' : container === 'webm' ? 'vp8/vp9' : 'nieznany';
+  const audio = /mp4a|aac/i.test(m) ? 'aac' : /opus/i.test(m) ? 'opus' : 'nieznany';
+  const universal = container === 'mp4' && video === 'h264' && audio === 'aac';
+  const label = `${container.toUpperCase()} · ${video.toUpperCase()}${audio !== 'nieznany' ? ` + ${audio.toUpperCase()}` : ''}`;
+  const note = universal ? 'odtwarzany na każdym urządzeniu' : video === 'h264' ? 'obraz H.264 odtwarzany wszędzie; dźwięk Opus — starsze iPhone’y i Outlook mogą go nie odtworzyć (odnośnik do odtwarzacza działa zawsze)' : 'ten format może nie odtworzyć się na iPhonie i w Outlooku — dołącz odnośnik do odtwarzacza';
+  return { container, video, audio, universal, label, note };
+}
+
 // ---------- biblioteka i historia ----------
 export const library = () => store.all('videos').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
 export async function saveVideo(meta, blob) {
-  const media = await store.putMedia({ kind: 'video', mime: blob.type, name: `alter-${Date.now()}.webm`, private: true }, await blob.arrayBuffer());
+  const media = await store.putMedia({ kind: 'video', mime: blob.type, name: `alter-${Date.now()}.${String(blob.type).includes('mp4') ? 'mp4' : 'webm'}`, private: true }, await blob.arrayBuffer());
   const v = await store.put('videos', { ...meta, media_id: media.id, size: blob.size, mime: blob.type, status: 'gotowe', history: [...(meta.history || []), { at: new Date().toISOString(), action: 'wygenerowano', durationMs: meta.durationMs }] });
   await store.logEvent('video.generated', { id: v.id, withVoice: meta.withVoice, durationMs: meta.durationMs, size: blob.size });
   return v;

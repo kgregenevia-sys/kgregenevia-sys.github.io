@@ -17,6 +17,7 @@ import { toPixels } from './facegeo.js';
 import { MODES, LOCKED_CORE, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, probeModels } from './providers.js';
 import * as bio from './biometric.js';
+import * as mail2 from './ui/mail2.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -128,6 +129,7 @@ async function afterUnlock() {
   if (store.get('settings', 'schema')?.value == null && !store.all('messages').length && !store.all('memories').length && !store.all('brains').length) await store.setSetting('schema', core.SCHEMA);
   await engine.ensureDefaults();
   await ops.recoverAfterRestart();
+  import('./videomail.js').then((vm) => vm.revokeExpired()).then((n) => n && toast(`Cofnięto dostęp do ${n} wygasłych odnośników do filmów.`)).catch(() => {});
   registerAll();
   const mig = await core.migrate().catch((e) => ({ error: e.message }));
   if (mig?.ran?.length && mig.from >= 1) toast(`Zaktualizowano dane do wersji ${APP_VERSION} (kopia sprzed aktualizacji zapisana).`);
@@ -188,6 +190,7 @@ const DRAWER = [
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
+    ['mail', '✉️', 'Centrum korespondencji', 'Gmail i poczta domenowa: odbiór, odpowiedzi, wiadomości wideo Twoim głosem w języku odbiorcy — wysyłka po Twojej akceptacji.'],
     ['sales', '💼', 'Cykl sprzedaży', 'Lead → płatność; dostawcy, produkty, zapotrzebowania, dopasowania, prowizje, terminy — osobno dla każdej firmy.'],
     ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele — osobno dla każdego projektu.'],
     ['tasks', '☑', 'Zadania', 'Zadania i przypomnienia systemowe.'],
@@ -280,7 +283,7 @@ function makeVideoAvatar(canvas, framing = 'head') {
 }
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
+function registerScreens() { Object.assign(SCREENS, { mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -1586,7 +1589,7 @@ function homeStrip() {
   const box = h('div', { class: 'homestrip' });
   const row = (x) => h('div', { class: `hs-row${x.urgent ? ' urgent' : ''}`, onclick: () => go(x.go) }, h('b', {}, x.t), x.d ? h('div', { class: 'muted' }, x.d) : null);
   const grp = (title, items, empty) => h('details', { class: 'hs-grp', ...(title.startsWith('Co wymaga') && items.length ? { open: true } : {}) }, h('summary', {}, `${title} (${items.length})`), items.length ? items.map(row) : h('div', { class: 'muted', style: 'padding:4px 2px' }, empty));
-  const quick = h('div', { class: 'hs-quick' }, [['💬', 'Rozmowy', 'conversations'], ['✦', 'Mózg', 'brainmap'], ['📥', 'Nauka', 'ingest'], ['▶', 'Wideo', 'video'], ['💼', 'Sprzedaż', 'sales'], ['🏭', 'ALTER-y', 'factory']].map(([i, l, g]) => h('button', { onclick: () => go(g) }, h('div', {}, i), h('div', { class: 'muted' }, l))));
+  const quick = h('div', { class: 'hs-quick' }, [['✉️', 'Poczta', 'mail'], ['💬', 'Rozmowy', 'conversations'], ['✦', 'Mózg', 'brainmap'], ['📥', 'Nauka', 'ingest'], ['▶', 'Wideo', 'video'], ['💼', 'Sprzedaż', 'sales'], ['🏭', 'ALTER-y', 'factory']].map(([i, l, g]) => h('button', { onclick: () => go(g) }, h('div', {}, i), h('div', { class: 'muted' }, l))));
   const svc = h('details', { class: 'hs-grp' }, h('summary', {}, `Stan usług (${d.services.filter((x) => x.ok).length}/${d.services.length})`), d.services.map((x) => h('div', { class: 'hs-row', onclick: () => go(x.go) }, h('b', {}, `${x.ok ? '✓' : '○'} ${x.t}`), h('div', { class: 'muted' }, x.d))));
   box.append(quick, grp('Co się dzieje', d.happening, 'Spokojnie — brak aktywnych spraw.'), grp('Co wymaga Twojej decyzji', d.decide, 'Nic nie czeka na Twoją decyzję.'), grp('Jakie masz możliwości', d.chances, 'Dodaj projekty i kontakty — pokażę okazje.'), svc,
     h('button', { class: `shrink ${prefs().killSwitch ? 'primary' : 'danger'}`, style: 'margin-top:4px', onclick: async () => { const on = !prefs().killSwitch; await setGlobalStop(on); await store.logEvent('security.kill_switch', { on, from: 'start' }); toast(on ? 'Wszyscy agenci zatrzymani.' : 'Agenci włączeni.'); renderTab(); } }, prefs().killSwitch ? '▶ Włącz agentów' : '■ Zatrzymaj wszystkich agentów'));

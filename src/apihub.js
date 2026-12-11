@@ -47,11 +47,9 @@ const authHeaders = (vs) => (vs.token ? { authorization: `Bearer ${vs.token}`, '
 export async function voiceServerHealth() {
   const vs = voiceServer();
   if (!vs) return { ok: false, reason: 'brak adresu serwera' };
-  try {
-    const r = await fetch(`${vs.url}/health`, { headers: authHeaders(vs) });
-    if (!r.ok) return { ok: false, reason: `HTTP ${r.status}` };
-    return { ok: true, ...(await r.json()) };
-  } catch (e) { return { ok: false, reason: e.message }; }
+  const { request } = await import('./net.js');
+  try { const r = await request(`${vs.url}/health`, { headers: authHeaders(vs), timeoutMs: 15000 }); return { ok: true, ...(r.data || {}) }; }
+  catch (e) { return { ok: false, reason: e.status ? `HTTP ${e.status}` : e.message }; }
 }
 
 /** Synteza Twoim głosem. Zwraca { blob, ms } albo rzuca błąd (aplikacja wtedy wraca do głosu systemu). */
@@ -59,14 +57,14 @@ export async function synthMyVoice(text, lang, { signal, style = null } = {}) {
   const vs = voiceServer();
   if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
   const t0 = performance.now();
-  const r = await fetch(`${vs.url}/tts`, {
-    method: 'POST', signal,
-    headers: { 'content-type': 'application/json', ...authHeaders(vs) },
-    body: JSON.stringify({ text, language: lang, style: style || hub().voiceStyle || 'naturalny' }),
-  });
-  if (!r.ok) { const d = await r.json().catch(() => ({})); throw Object.assign(new Error(`Serwer głosu: HTTP ${r.status}${d.detail ? ` — ${d.detail}` : ''}`), { status: r.status }); }
-  const blob = await r.blob();
-  const hd = (k) => Number(r.headers.get(k) || 0);
+  // natywny transport na telefonie: serwer w sieci domowej (http) albo przez Tailscale (https) — bez blokad przeglądarki
+  const { request } = await import('./net.js');
+  let r;
+  try { r = await request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json: { text, language: lang, style: style || hub().voiceStyle || 'naturalny' }, raw: true, timeoutMs: 300000 }); }
+  catch (e) { let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
+  const blob = new Blob([r.data], { type: 'audio/wav' });
+  const H = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const hd = (k) => Number(H[k.toLowerCase()] || 0);
   const quality = { serverMs: hd('X-Synth-Ms'), seconds: hd('X-Audio-Seconds'), rms: hd('X-Audio-Rms'), peak: hd('X-Audio-Peak'), clipping: hd('X-Audio-Clipping') };
   await store.put('costs', { provider: 'alter-voice', model: 'xtts-v2', input: text.length, output: 0, usd: 0, purpose: 'tts', ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
   return { blob, latencyMs: Math.round(performance.now() - t0), quality };
@@ -96,7 +94,8 @@ export function languageStatus(serverLangs = []) {
 }
 export async function voiceDiag() {
   const vs = voiceServer(); if (!vs) return { ok: false, reason: 'brak adresu serwera' };
-  try { const r = await fetch(`${vs.url}/diag`, { headers: authHeaders(vs) }); return r.ok ? { ok: true, ...(await r.json()) } : { ok: false, reason: `HTTP ${r.status}` }; } catch (e) { return { ok: false, reason: e.message }; }
+  const { request } = await import('./net.js');
+  try { const r = await request(`${vs.url}/diag`, { headers: authHeaders(vs), timeoutMs: 15000 }); return { ok: true, ...(r.data || {}) }; } catch (e) { return { ok: false, reason: e.status ? `HTTP ${e.status}` : e.message }; }
 }
 /** Usunięcie wszystkich próbek głosu na serwerze (nieodwracalne; w aplikacji poprzedzone PIN-em). */
 export async function deleteVoiceSamples() {

@@ -236,6 +236,7 @@ export function preflight(id) {
   const d = message(id); const a = account(d.account_id); const errors = []; const warnings = [];
   const rec = [...d.to, ...(d.cc || []), ...(d.bcc || [])];
   if (!d.to.length) errors.push('Brak odbiorcy.');
+  if (d.video_id && d.video_codec && !d.video_codec.universal && !d.video_link) warnings.push(`Film: ${d.video_codec.label} — ${d.video_codec.note}.`);
   for (const r of rec) if (!isEmail(r)) errors.push(`Nieprawidłowy adres: ${r}`);
   const L = LIMITS[a.kind];
   if (rec.length > L.maxRecipients) errors.push(`Za dużo odbiorców (${rec.length}) — konto ${a.address} służy do korespondencji 1:1 (limit ${L.maxRecipients}). Masowa wysyłka jest wyłączona.`);
@@ -341,15 +342,19 @@ export function replyContext(draftId) {
   return { account: a, history, lastIncoming: [...msgs].reverse().find((m) => m.folder === 'inbox') || null };
 }
 /** ALTER przygotowuje treść szkicu: polecenie właściciela + historia wątku; język z ostatniej wiadomości rozmówcy lub wybrany. */
+/** Język rozmowy: większość wiadomości rozmówcy w wątku, przy remisie — język pierwszej
+ *  (pojedyncza wiadomość w innym języku nie przestawia rozmowy). null, gdy brak wiadomości przychodzących. */
+export async function threadLang(draftId) {
+  const { detectLang } = await import('./lang.js');
+  const d = message(draftId); if (!d?.thread_key) return null;
+  const incoming = thread(d.account_id, d.thread_key).filter((m) => m.folder === 'inbox' && m.text);
+  const ls = incoming.map((m) => detectLang(m.text, 'en')); const votes = {}; for (const l of ls) votes[l] = (votes[l] || 0) + 1;
+  return Object.entries(votes).sort((x, y) => y[1] - x[1] || ls.indexOf(x[0]) - ls.indexOf(y[0]))[0]?.[0] || null;
+}
 export async function aiDraft(draftId, { instruction = '', lang = null } = {}) {
   const { draftEmail } = await import('./engine.js');
-  const { detectLang } = await import('./lang.js');
   const ctx = replyContext(draftId); const d = message(draftId);
-  // język rozmowy: większość wiadomości rozmówcy w wątku, przy remisie — język pierwszej (pojedyncza wiadomość w innym języku nie przestawia rozmowy)
-  const incoming = d.thread_key ? thread(ctx.account.id, d.thread_key).filter((m) => m.folder === 'inbox') : [];
-  const votes = {}; for (const m of incoming) { const l = detectLang(m.text, 'en'); votes[l] = (votes[l] || 0) + 1; }
-  const top = Object.entries(votes).sort((x, y) => y[1] - x[1] || incoming.findIndex((m) => detectLang(m.text, 'en') === x[0]) - incoming.findIndex((m) => detectLang(m.text, 'en') === y[0]))[0]?.[0];
-  const target = lang || d.lang || top || 'pl';
+  const target = lang || d.lang || (await threadLang(draftId)) || 'pl';
   const prof = store.all('profiles').filter((p) => p.status === 'zatwierdzony' && ['komunikacja', 'negocjacje', 'decyzje'].includes(p.kind)).map((p) => `- ${p.summary}`).join('\n');
   const r = await draftEmail({ history: ctx.history, lastIncoming: ctx.lastIncoming, instruction, lang: target, subject: d.subject, ownerName: ctx.account.display_name, profile: prof });
   await store.put('mail', { ...message(draftId), subject: d.reply_of ? d.subject : (r.subject || d.subject), text: r.text, lang: target, ai: { model: r.model, at: new Date().toISOString(), instruction } });

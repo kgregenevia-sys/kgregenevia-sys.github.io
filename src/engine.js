@@ -680,6 +680,14 @@ export async function draftEmail({ history = '', lastIncoming = null, instructio
   return { subject: String(out.subject || subject || '').trim(), text: String(out.text || '').trim(), lang, model: r.model, provider: r.provider };
 }
 
+/** Treść maila → naturalna wypowiedź do kamery w języku odbiorcy (krótko, bez list i adresów). */
+export async function videoScript(text, lang, { maxWords = 130, recipientName = '' } = {}) {
+  const { LANGS } = await import('./lang.js');
+  const system = `Przerabiasz treść e-maila na krótką, naturalną wypowiedź do kamery, którą właściciel wypowie swoim głosem. Język: ${LANGS[lang]?.label || lang} (${lang}) — cała wypowiedź wyłącznie w tym języku. ${recipientName ? `Zacznij od powitania po imieniu: ${recipientName}.` : 'Zacznij od krótkiego powitania.'} Maksymalnie ${maxWords} słów. Mów w pierwszej osobie, ciepło i rzeczowo. Bez list, punktorów, linków, adresów e-mail i znaków specjalnych. Liczby, ceny i nazwy produktów zachowaj dokładnie. Zakończ zaproszeniem do odpowiedzi. Zwróć wyłącznie tekst wypowiedzi.`;
+  const r = await callWithFallback({ tier: 'economy', system, messages: [{ role: 'user', content: String(text).slice(0, 6000) }], purpose: `video-script-${lang}`, cid: store.uid(), maxTokens: 700 });
+  return { text: r.text.trim().replace(/^["„]|["”]$/g, ''), model: r.model };
+}
+
 /** Tłumaczenie tekstu (np. wiadomości wideo) na wybrany język — imiona, liczby i nazwy bez zmian. */
 export async function translateTo(text, lang, { signal } = {}) {
   const { LANGS } = await import('./lang.js');

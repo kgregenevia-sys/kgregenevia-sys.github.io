@@ -237,3 +237,22 @@ a.btn { display: inline-block; padding: 9px 14px; border-radius: 12px; backgroun
 :root { --warn: #f0a070; --danger-text: #ff8a70; }
 :root[data-theme=light] { --warn: #9a4a0e; --danger-text: #b3261e; }
 @media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { --warn: #9a4a0e; --danger-text: #b3261e; } }
+
+/* ---- Centrum korespondencji (rc.5) ---- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 999px; padding: 7px 12px; font-size: 13px; }
+.chip.on { border-color: var(--accent, #3d63de); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #3d63de) 25%, transparent); }
+.mail-row { cursor: pointer; }
+.mail-row.unread b { font-weight: 800; }
+.mail-row.unread::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #3d63de); margin-right: 6px; }
+.mail-body { white-space: pre-wrap; word-break: break-word; line-height: 1.5; margin: 8px 0; font-size: 15px; }
+.mail-msg.sent { border-left: 3px solid var(--accent, #3d63de); }
+.warn-box { background: color-mix(in srgb, var(--warn, #b26a00) 12%, transparent); color: var(--warn, #b26a00); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 14px; }
+.badge.ok { background: color-mix(in srgb, #1f9d55 18%, transparent); color: #127a40; }
+.badge.bad { background: color-mix(in srgb, #d1343a 18%, transparent); color: var(--danger-text, #b4232a); }
+.ok-text { color: #127a40; } .bad-text { color: var(--danger-text, #b4232a); margin: 3px 0; } .warn-text { color: var(--warn, #b26a00); margin: 3px 0; }
+.steps { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 10px; font-size: 13px; color: var(--muted); }
+.step.done { color: #127a40; font-weight: 600; }
+[data-theme="dark"] .badge.ok, [data-theme="dark"] .ok-text, [data-theme="dark"] .step.done { color: #5fd38d; }
+[data-editor] label { display: block; font-size: 13px; color: var(--muted); margin-top: 6px; }
+[data-editor] label > input, [data-editor] label > select, [data-editor] label > textarea { margin-top: 3px; }
