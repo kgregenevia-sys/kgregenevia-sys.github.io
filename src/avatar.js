@@ -46,6 +46,8 @@ export class PortraitAvatar {
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
+  setMotion(m) { this.motion = m || null; }
+
   resize() {
     const r = this.c.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -81,7 +83,7 @@ export class PortraitAvatar {
 
     const breathe = 1 + 0.006 * Math.sin(t * 2 * Math.PI / 4.2);
     const sway = 0.006 * Math.sin(t * 2 * Math.PI / 7.3) + (this.listening ? 0.01 * Math.sin(t * 1.7) : 0);
-    const nod = (this.speaking ? 3 : 1.2) * Math.sin(t * 2 * Math.PI / 3.1);
+    const M = this.motion || {}; const nod = (this.speaking ? 3 * ((M.nodAmp ?? 0.025) / 0.025) : 1.2) * Math.sin(t * 2 * Math.PI / (this.speaking ? (M.nodPeriod ?? 1.7) * 1.8 : 3.1));
 
     // Kadr: twarz z marginesem, wypełnia płótno (tryb „cover”)
     const f = this.face?.box || { x: 0, y: 0, w: this.img.naturalWidth, h: this.img.naturalHeight };

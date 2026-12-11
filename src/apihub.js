@@ -53,14 +53,18 @@ export async function voiceServerHealth() {
 }
 
 /** Synteza Twoim głosem. Zwraca { blob, ms } albo rzuca błąd (aplikacja wtedy wraca do głosu systemu). */
-export async function synthMyVoice(text, lang, { signal, style = null } = {}) {
+export async function synthMyVoice(text, lang, { signal, style = null, speed = null } = {}) {
   const vs = voiceServer();
   if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
   const t0 = performance.now();
   // natywny transport na telefonie: serwer w sieci domowej (http) albo przez Tailscale (https) — bez blokad przeglądarki
   const { request } = await import('./net.js');
   let r;
-  try { r = await request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json: { text, language: lang, style: style || hub().voiceStyle || 'naturalny' }, raw: true, timeoutMs: 300000 }); }
+  // kolejność: jawny parametr → Twoje ustawienie → zatwierdzony profil głosu (tempo skorygowane pomiarem wierności) → domyślne serwera
+  const bh = await import('./behavior.js'); const prof = bh.liveSettings().voice; const fix = bh.voiceCorrection();
+  const sp = speed ?? hub().voiceSpeed ?? (prof ? Math.round(prof.speed * (fix || 1) * 100) / 100 : fix || null);
+  const json = { text, language: lang, style: style || hub().voiceStyle || prof?.style || 'naturalny', ...(sp ? { speed: Math.max(0.7, Math.min(1.4, sp)) } : {}) };
+  try { r = await request(`${vs.url}/tts`, { method: 'POST', headers: authHeaders(vs), json, raw: true, timeoutMs: 300000 }); }
   catch (e) { let d = {}; try { d = JSON.parse(new TextDecoder().decode(e.body)); } catch {} throw Object.assign(new Error(e.status ? `Serwer głosu: HTTP ${e.status}${d.detail ? ` — ${d.detail}` : ''}` : `Serwer głosu nieosiągalny (${e.message}).`), { status: e.status || 0 }); }
   const blob = new Blob([r.data], { type: 'audio/wav' });
   const H = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));

@@ -303,3 +303,30 @@ export async function liveTracker(video, onFrame, { neutral } = {}) {
   loop();
   return () => { run = false; };
 }
+
+// ---------- tracker zachowania: ruch głowy, spojrzenie, mruganie, dłonie (rc.5) ----------
+let handLm = null;
+export async function handLandmarker() {
+  if (handLm) return handLm;
+  const vision = await import('@mediapipe/tasks-vision');
+  const fileset = await vision.FilesetResolver.forVisionTasks(new URL('./mediapipe', document.baseURI).href.replace(/\/$/, ''));
+  const opts = (delegate) => ({ baseOptions: { modelAssetPath: new URL('./models/hand_landmarker.task', document.baseURI).href, delegate }, runningMode: 'VIDEO', numHands: 2 });
+  try { handLm = await vision.HandLandmarker.createFromOptions(fileset, opts('GPU')); } catch { handLm = await vision.HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+  return handLm;
+}
+/** Klatki do analizy zachowania: onFrame({ t, P (478 pkt w pikselach) | null, hands: [[{x,y}…21]], faceW (0–1) }). */
+export async function behaviorTracker(video, onFrame, { hands = false } = {}) {
+  const lm = await videoLandmarker(); const hl = hands ? await handLandmarker() : null;
+  const W = video.videoWidth, H = video.videoHeight; let run = true, lastTs = -1, n = 0, faceW = 0.3;
+  const loop = () => {
+    if (!run) return;
+    const ts = Math.max(lastTs + 1, Math.round(performance.now())); lastTs = ts;
+    let P = null;
+    if (!hl || n % 2 === 0) { const r = lm.detectForVideo(video, ts); const pts = r.faceLandmarks?.[0]; if (pts) { P = new Float32Array(pts.length * 3); for (let i = 0; i < pts.length; i++) { P[i * 3] = pts[i].x * W; P[i * 3 + 1] = pts[i].y * H; P[i * 3 + 2] = pts[i].z * W; } faceW = Math.hypot(pts[234].x - pts[454].x, pts[234].y - pts[454].y) || faceW; } }
+    const hs = hl ? (hl.detectForVideo(video, ts).landmarks || []).map((h) => h.map((p) => ({ x: p.x, y: p.y }))) : [];
+    n++; onFrame({ t: ts, P, hands: hs, faceW });
+    video.requestVideoFrameCallback ? video.requestVideoFrameCallback(loop) : setTimeout(loop, 40);
+  };
+  loop();
+  return () => { run = false; };
+}

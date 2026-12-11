@@ -3,6 +3,7 @@ import * as store from './store.js';
 import { detectIntent, parseWhen, formatDatePL } from './intents.js';
 import { searchMemories, memoriesForPrompt } from './memory.js';
 import { DEFAULT_BRAIN, composeSystemPrompt } from './brains.js';
+import * as behavior from './behavior.js';
 import { streamFilter, stripTags } from './emotion.js';
 import * as agent from './agent.js';
 import * as learning from './learning.js';
@@ -204,7 +205,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   if (p.killSwitch) return reply('Agent jest wyłączony wyłącznikiem bezpieczeństwa. Włączysz go w Ustawieniach → Bezpieczeństwo.', { cid, kind: 'system' });
 
   // Sesja nauki (wywiad): odpowiedzi właściciela trafiają do pamięci jako jego deklaracje
-  if (interview && !/^(zapamiętaj|zapamietaj|przypomnij|dodaj zadanie)/i.test(text.trim())) return interviewAnswer(text, cid);
+  if (loadInterview() && !/^(zapamiętaj|zapamietaj|przypomnij|dodaj zadanie)/i.test(text.trim())) return interviewAnswer(text, cid);
 
   // Potwierdzenie usunięcia wpisu z pamięci
   if (pendingForget) {
@@ -288,7 +289,7 @@ export async function handleInput(text, { onDelta = () => {}, signal, source = '
   if (intent.type === 'why') intent.type = 'recall', intent.why = true;
   const query = intent.type === 'recall' ? (intent.query || text) : text;
   const mems = searchMemories(store.all('memories').filter(brainmap.usableForPrivate), query, { limit: intent.type === 'recall' ? 12 : 6 });
-  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), actionsText: agent.actionsPrompt(), projectText: business.projectContext(p.activeProject), tutorLang: p.tutorLang });
+  const system = composeSystemPrompt({ brain, mode, memoryText: memoriesForPrompt(mems), tasksText: openTasksText(), corrections: correctionsText(), successes: successesText(), screenNote, styleText: learning.styleForPrompt(), profileText: behavior.promptProfile(), actionsText: agent.actionsPrompt(), projectText: business.projectContext(p.activeProject), tutorLang: p.tutorLang });
 
   if (intent.type === 'recall' && !keyedProviders().length) {
     if (!mems.length) return reply(`W pamięci nie ma wpisów pasujących do: „${query || text}”.`, { cid, kind: 'recall', sources: [] });
@@ -520,20 +521,40 @@ export const INTERVIEWS = {
     { q: 'Jaką lekcję z interesów chcesz, żebym zawsze pamiętał?', cat: 'procedury', short: 'Lekcja z interesów' },
     { q: 'Jaki był Twój największy sukces w tym roku?', cat: 'sukcesy', short: 'Sukces tego roku' },
   ] },
+  komunikacja: { title: 'Jak się komunikuję', q: [
+    { q: 'Jak zwracasz się do kontrahentów — po imieniu, formalnie? Czy to zależy od kraju?', cat: 'preferencje', short: 'Zwracanie się do ludzi' },
+    { q: 'Jak długie są Twoje wiadomości — krótkie i konkretne czy szczegółowe? Podaj przykład zdania, które często piszesz.', cat: 'preferencje', short: 'Długość i ton wiadomości' },
+    { q: 'Jak mówisz „nie” albo odmawiasz, żeby nie zepsuć relacji?', cat: 'strategie', short: 'Jak odmawiam' },
+    { q: 'Co robisz, gdy rozmowa robi się napięta albo ktoś jest niegrzeczny?', cat: 'strategie', short: 'Napięta rozmowa' },
+    { q: 'Wolisz pisać czy rozmawiać? Jakie kanały (mail, WhatsApp, telefon) i w jakich sprawach?', cat: 'preferencje', short: 'Kanały kontaktu' },
+    { q: 'Czego nigdy nie napisałbyś do klienta albo partnera?', cat: 'preferencje', short: 'Czego nie piszę' },
+  ] },
+  wartosci: { title: 'Moje wartości', q: [
+    { q: 'Jakie 3 wartości są dla Ciebie nienegocjowalne w biznesie?', cat: 'preferencje', short: 'Wartości nienegocjowalne' },
+    { q: 'Z kim nie zrobisz interesu, nawet jeśli się opłaca — i dlaczego?', cat: 'preferencje', short: 'Z kim nie robię interesów' },
+    { q: 'Co znaczy dla Ciebie dotrzymanie słowa? Podaj przykład.', cat: 'preferencje', short: 'Dotrzymanie słowa' },
+    { q: 'Co jest ważniejsze: szybki zysk czy długa relacja? Kiedy wybierasz jedno, a kiedy drugie?', cat: 'decyzje', short: 'Zysk czy relacja' },
+    { q: 'Jak chcesz, żeby ludzie mówili o Tobie za 10 lat?', cat: 'cele', short: 'Jak chcę być postrzegany' },
+  ] },
 };
+/** Który wywiad buduje który profil (behavior.KINDS). */
+export const INTERVIEW_PROFILE = { ja: 'osobowosc', duch: 'osobowosc', negocjacje: 'negocjacje', decyzje: 'decyzje', komunikacja: 'komunikacja', wartosci: 'wartosci', biznes: null };
+// stan wywiadu zapisany w ustawieniach — przerwany wywiad wznawia się po ponownym uruchomieniu aplikacji
 let interview = null;
-export const interviewState = () => interview && { id: interview.id, i: interview.i, of: INTERVIEWS[interview.id].q.length, saved: interview.saved };
+const loadInterview = () => { if (!interview) { const v = store.get('settings', 'interviewState')?.value; if (v?.id && INTERVIEWS[v.id]) interview = { ...v }; } return interview; };
+const persistInterview = () => store.setSetting('interviewState', interview ? { ...interview } : null);
+export const interviewState = () => (loadInterview() ? { id: interview.id, i: interview.i, of: INTERVIEWS[interview.id].q.length, saved: interview.saved } : null);
 
 export async function startInterview(id) {
   const set = INTERVIEWS[id];
   if (!set) throw new Error('Nieznany temat nauki.');
-  interview = { id, i: 0, saved: 0 };
+  interview = { id, i: 0, saved: 0, answers: [] }; await persistInterview();
   await store.logEvent('learning.started', { topic: id });
   return reply(`Uczymy się: ${set.title}. Odpowiadaj swobodnie — głosem albo pisząc. Każdą odpowiedź zapiszę w pamięci jako Twoją deklarację. „Pomiń” — następne pytanie, „koniec” — kończymy.\n\nPytanie 1/${set.q.length}: ${set.q[0].q}`, { cid: store.uid(), kind: 'learning' });
 }
 
 async function interviewAnswer(text, cid) {
-  const set = INTERVIEWS[interview.id];
+  loadInterview(); const set = INTERVIEWS[interview.id];
   const t = text.trim();
   if (/^(koniec|stop|wystarczy|kończymy|konczymy)(?=$|[\s.,!?])/i.test(t)) return endInterview(cid);
   const q = set.q[interview.i];
@@ -541,18 +562,34 @@ async function interviewAnswer(text, cid) {
   if (!/^(pomiń|pomin|dalej|następne|nastepne|nie wiem)(?=$|[\s.,!?])/i.test(t)) {
     const mem = await store.put('memories', { content: `${q.short}: ${t}`, category: q.cat, kind: 'deklaracja', status: 'aktywny', source: `nauka: ${set.title}`, confidence: 1 });
     await store.logEvent('learning.answer_saved', { topic: interview.id, memory: mem.id }, cid);
-    interview.saved++;
+    interview.saved++; (interview.answers ||= []).push({ q: q.short, a: t.slice(0, 1500) });
     ack = `Zapisane w pamięci (${q.cat}).`;
   }
-  interview.i++;
+  interview.i++; await persistInterview();
   if (interview.i >= set.q.length) return endInterview(cid, ack);
   return reply(`${ack}\n\nPytanie ${interview.i + 1}/${set.q.length}: ${set.q[interview.i].q}`, { cid, kind: 'learning' });
 }
 
 async function endInterview(cid, prefix = '') {
-  const done = interview; interview = null;
+  const done = interview; interview = null; await persistInterview();
   await store.logEvent('learning.finished', { topic: done.id, saved: done.saved }, cid);
-  return reply(`${prefix ? `${prefix}\n\n` : ''}Koniec nauki „${INTERVIEWS[done.id].title}”. Zapisałem ${done.saved} odpowiedzi — od teraz biorę je pod uwagę w rozmowach. Zobaczysz je w Mój mózg → Moja pamięć.`, { cid, kind: 'learning' });
+  let prof = null; try { prof = await interviewProfile(done); } catch { /* profil dopiszesz później w Skanerach */ }
+  return reply(`${prefix ? `${prefix}\n\n` : ''}Koniec nauki „${INTERVIEWS[done.id].title}”. Zapisałem ${done.saved} odpowiedzi — od teraz biorę je pod uwagę w rozmowach. Zobaczysz je w Mój mózg → Moja pamięć.${prof ? `\n\nPrzygotowałem profil „${behavior.KINDS[prof.kind].label}” — zatwierdź go w ☰ → Skanery i profil, żeby kształtował Twoją reprezentację.` : ''}`, { cid, kind: 'learning' });
+}
+/** Wywiad → profil do zatwierdzenia (streszczenie modelu tylko z Twoich odpowiedzi; bez modelu — Twoje odpowiedzi wprost). */
+export async function interviewProfile(done, { signal } = {}) {
+  const kind = INTERVIEW_PROFILE[done.id]; const ans = (done.answers || []).filter((x) => x.a);
+  if (!kind || !ans.length) return null;
+  const raw = ans.map((x) => `${x.q}: ${x.a}`).join('\n');
+  let summary = ans.map((x) => `${x.q}: ${x.a.slice(0, 200)}`).join(' · '); let model = null;
+  if (keyedProviders().length) {
+    try {
+      const r = await callWithFallback({ tier: 'economy', system: 'Z odpowiedzi właściciela zrób zwięzły profil (3–6 krótkich punktów w jednej linii, rozdzielonych „ · ”), w 3. osobie, PO POLSKU. Tylko to, co wynika z odpowiedzi — bez ocen, bez dopisywania cech.', messages: [{ role: 'user', content: guardWrap(raw.slice(0, 6000), 'odpowiedzi właściciela z wywiadu', 'profil') }], signal, purpose: 'interview-profile', cid: store.uid(), maxTokens: 500 });
+      summary = r.text.replace(/\s*\n+\s*/g, ' · ').trim(); model = r.model;
+    } catch { /* zostaje wersja z odpowiedzi */ }
+  }
+  const prev = behavior.profiles(kind)[0];
+  return store.put('profiles', { kind, v: (prev?.v || 0) + 1, status: 'do_zatwierdzenia', summary: summary.slice(0, 1200), source: `wywiad: ${INTERVIEWS[done.id].title}`, answers: ans, model, quality: { ok: true, score: Math.min(100, ans.length * 20), issues: ans.length < 3 ? ['Mało odpowiedzi — profil może być niepełny.'] : [] } });
 }
 
 // ---------- Nauka: wklejona wiedza -> propozycje wpisów do pamięci ----------

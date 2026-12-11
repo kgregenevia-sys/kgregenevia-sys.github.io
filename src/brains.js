@@ -109,7 +109,7 @@ export function parseBrainText(text) {
   return sections;
 }
 
-export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, styleText = '', actionsText = '', projectText = '', tutorLang = 'en', now = new Date() }) {
+export function composeSystemPrompt({ brain, mode, memoryText, tasksText, corrections, successes, screenNote, styleText = '', profileText = '', actionsText = '', projectText = '', tutorLang = 'en', now = new Date() }) {
   const s = brain.sections || {};
   const m = MODES[mode] || MODES[brain.default_mode] || MODES.enhanced;
   return [
@@ -121,6 +121,7 @@ export function composeSystemPrompt({ brain, mode, memoryText, tasksText, correc
     `WIEDZA O ŚWIECIE WŁAŚCICIELA:\n${s.knowledge}`,
     `KOMPETENCJE:\n${s.competences}`,
     styleText ? `\nTWÓJ ZATWIERDZONY STYL MYŚLENIA I KOMUNIKACJI (właściciel zaakceptował; tak mów i decyduj):\n${styleText}` : '',
+    profileText ? `\nZATWIERDZONY PROFIL WŁAŚCICIELA (z wywiadów i pomiarów; odwzoruj ten sposób komunikacji, decydowania i wartości):\n${profileText}` : '',
     `\n${m.prompt.replace('{LANG}', tutorLang)}`,
     projectText ? `\nAKTYWNY PROJEKT (dane tylko tego projektu; nie mieszaj z innymi):\n${projectText}` : '',
     `\nTERAZ: ${now.toLocaleString('pl-PL', { dateStyle: 'full', timeStyle: 'short' })}.`,

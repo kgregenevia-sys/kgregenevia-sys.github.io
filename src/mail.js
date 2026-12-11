@@ -359,7 +359,7 @@ export async function aiDraft(draftId, { instruction = '', lang = null } = {}) {
   const { draftEmail } = await import('./engine.js');
   const ctx = replyContext(draftId); const d = message(draftId);
   const target = lang || d.lang || (await threadLang(draftId)) || 'pl';
-  const prof = store.all('profiles').filter((p) => p.status === 'zatwierdzony' && ['komunikacja', 'negocjacje', 'decyzje'].includes(p.kind)).map((p) => `- ${p.summary}`).join('\n');
+  const prof = (await import('./behavior.js')).promptProfile(['komunikacja', 'negocjacje', 'decyzje', 'wartosci']);
   const r = await draftEmail({ history: ctx.history, lastIncoming: ctx.lastIncoming, instruction, lang: target, subject: d.subject, ownerName: ctx.account.display_name, profile: prof });
   await store.put('mail', { ...message(draftId), subject: d.reply_of ? d.subject : (r.subject || d.subject), text: r.text, lang: target, ai: { model: r.model, at: new Date().toISOString(), instruction } });
   return { ...r, lang: target };

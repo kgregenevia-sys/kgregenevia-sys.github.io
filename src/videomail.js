@@ -72,7 +72,9 @@ export async function retranslate(id) {
 }
 export async function makeScript(id) {
   const engine = await import('./engine.js'); const d = mail.message(id);
-  const r = await engine.videoScript(d.text, d.lang || 'en', { recipientName: firstName(d) });
+  // długość wypowiedzi: ~60 s w Twoim tempie mówienia (zatwierdzony profil głosu), domyślnie 130 słów
+  const wpm = (await import('./behavior.js')).liveSettings().voice?.wordsPer60s;
+  const r = await engine.videoScript(d.text, d.lang || 'en', { recipientName: firstName(d), maxWords: wpm ? Math.min(160, Math.max(90, wpm)) : 130 });
   await store.put('mail', { ...mail.message(id), script: r.text, video_id: null, voice_media: null }); await step(id, 'script', { model: r.model, words: r.text.split(/\s+/).length });
   return r.text;
 }

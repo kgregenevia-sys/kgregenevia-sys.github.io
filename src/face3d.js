@@ -96,6 +96,8 @@ export class Face3DAvatar {
     window.addEventListener('resize', this._onResize);
   }
 
+  /** Profil ruchu właściciela: { nodAmp, nodPeriod, yawAmp, pitchAmp, blinkEveryMs } (null = domyślny). */
+  setMotion(m) { this.motion = m || null; }
   setFraming(f) {
     this.framing = f;
     if (f === 'bust') { this.camera.position.set(0, -0.75, 9.2); this.camera.lookAt(0, -0.75, 0); }
@@ -426,7 +428,7 @@ export class Face3DAvatar {
           for (let i = 0; i < pos.length; i++) pos[i] += m[i] * k;
         }
         // mruganie: Twoje prawdziwe mrugnięcie z profilu albo zastępcze
-        if (now > this.nextBlink) { this.blink = 1; this.nextBlink = now + 2400 + Math.random() * 3600; }
+        if (now > this.nextBlink) { this.blink = 1; const be = this.motion?.blinkEveryMs; this.nextBlink = now + (be ? be * (0.6 + Math.random() * 0.8) : 2400 + Math.random() * 3600); }
         this.blink = Math.max(0, this.blink - 0.11);
         if (this.blink > 0) {
           if (this.morphs?.blink) { const m = this.morphs.blink, b = Math.min(1, this.blink * 1.5); for (let i = 0; i < pos.length; i++) pos[i] += m[i] * b; }
@@ -440,8 +442,9 @@ export class Face3DAvatar {
           const m = this.morphs[id];
           for (let i = 0; i < pos.length; i++) pos[i] += m[i] * e.w;
         }
-        this.group.rotation.set(0.05 * Math.sin(t * 2 * Math.PI / 6.5) + (this.speaking ? 0.025 * Math.sin(t * 2 * Math.PI / 1.7) : 0),
-          0.2 * Math.sin(t * 2 * Math.PI / 9) + (this.listening ? 0.05 * Math.sin(t * 1.7) : 0), 0.02 * Math.sin(t * 0.7));
+        const M = this.motion || {}; // profil ruchu właściciela (zatwierdzony pomiar) albo wartości domyślne
+        this.group.rotation.set((M.pitchAmp ?? 0.05) * Math.sin(t * 2 * Math.PI / 6.5) + (this.speaking ? (M.nodAmp ?? 0.025) * Math.sin(t * 2 * Math.PI / (M.nodPeriod ?? 1.7)) : 0),
+          (M.yawAmp ?? 0.2) * Math.sin(t * 2 * Math.PI / 9) + (this.listening ? 0.05 * Math.sin(t * 1.7) : 0), 0.02 * Math.sin(t * 0.7));
       }
       this.geo.attributes.position.needsUpdate = true;
       this.geo.computeVertexNormals();

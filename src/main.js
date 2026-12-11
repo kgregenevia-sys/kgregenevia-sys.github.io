@@ -17,7 +17,9 @@ import { toPixels } from './facegeo.js';
 import { MODES, LOCKED_CORE, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, probeModels } from './providers.js';
 import * as bio from './biometric.js';
+import * as behavior from './behavior.js';
 import * as mail2 from './ui/mail2.js';
+import * as scan2 from './ui/scan2.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -190,6 +192,7 @@ const DRAWER = [
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
+    ['scanners', '🧬', 'Skanery i profil', 'Pierwsze uruchomienie krok po kroku, pomiar głosu, ruchu głowy, spojrzenia i gestów, wierność klonu głosu, profil z wywiadów.'],
     ['mail', '✉️', 'Centrum korespondencji', 'Gmail i poczta domenowa: odbiór, odpowiedzi, wiadomości wideo Twoim głosem w języku odbiorcy — wysyłka po Twojej akceptacji.'],
     ['sales', '💼', 'Cykl sprzedaży', 'Lead → płatność; dostawcy, produkty, zapotrzebowania, dopasowania, prowizje, terminy — osobno dla każdej firmy.'],
     ['finance', '¤', 'Moje finanse', 'Przychody, koszty i cele — osobno dla każdego projektu.'],
@@ -276,14 +279,16 @@ function showIntro(i = 0) {
 }
 const SCREENS = {};
 /** Postać do nagrań wideo: ta sama logika co na ekranie rozmowy (3D ze skanu / zdjęcia albo portret). */
-function makeVideoAvatar(canvas, framing = 'head') {
+const withMotion = (a) => { try { a?.setMotion?.(behavior.liveSettings().motion); } catch { /* domyślny ruch */ } return a; };
+function makeVideoAvatar(canvas, framing = 'head') { return withMotion(makeVideoAvatar0(canvas, framing)); }
+function makeVideoAvatar0(canvas, framing = 'head') {
   if (prefs().avatarMode === '3d' && ui.profile && ui.scanImg) { const a = new Face3DAvatar(canvas, { framing }); a.setFaceFromPixels(ui.scanImg, Float32Array.from(ui.profile.neutral), ui.profile.w, ui.profile.h, ui.profile); return a; }
   if (prefs().avatarMode === '3d' && ui.photo && ui.face?.landmarks) { const a = new Face3DAvatar(canvas, { framing }); a.setFace(ui.photo, ui.face.landmarks).catch(() => {}); return a; }
   const a = new PortraitAvatar(canvas); if (ui.photo) a.setPhoto(ui.photo, ui.face); else a.start(); return a;
 }
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
+function registerScreens() { Object.assign(SCREENS, { scanners: scan2.renderScanners(app), mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -321,6 +326,7 @@ function renderTalk(m) {
     ui.avatar = new PortraitAvatar(canvas);
     if (ui.photo) ui.avatar.setPhoto(ui.photo, ui.face); else ui.avatar.start();
   }
+  withMotion(ui.avatar);
   const msgs = store.all('messages').sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(-60);
   if (!msgs.length) chatEl.append(bubble('assistant', 'Jestem ALTER. Mów albo pisz. Działają już: „zapamiętaj …”, „przypomnij mi jutro o 9 …”, „dodaj zadanie …”, „co ustaliliśmy w sprawie …”. Rozmowę z modelem AI włączysz, wklejając klucz w ☰ → Silnik AI i modele.'));
   for (const msg of msgs) chatEl.append(bubble(msg.role, msg.content, msg.meta, msg.id));
