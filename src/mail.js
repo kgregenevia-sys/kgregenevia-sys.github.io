@@ -242,7 +242,9 @@ export function preflight(id) {
   if (holes.length) errors.push(`Treść zawiera miejsca do uzupełnienia (${holes.slice(0, 3).join('; ')}) — ALTER nie zgaduje cen, terminów ani zobowiązań. Uzupełnij je przed wysyłką.`);
   if (d.video_id && d.video_codec && !d.video_codec.universal && !d.video_link) warnings.push(`Film: ${d.video_codec.label} — ${d.video_codec.note}.`);
   const vh = store.get('settings', 'voiceHealth')?.value;
-  if ((d.voice_media || d.video_id) && vh && vh.commercial_use === false) warnings.push(`Licencja głosu: silnik ${vh.engine} (${vh.license}) pozwala tylko na użycie niekomercyjne. Wiadomość do klienta w sprawach handlowych to użycie komercyjne — przełącz serwer głosu na Chatterbox (MIT) albo wyślij bez Twojego głosu.`);
+  // korespondencja handlowa = użycie komercyjne: silnik o licencji niekomercyjnej jest zablokowany (Twój głos), nie tylko ostrzegany
+  if ((d.voice_media || d.video_id) && vh && vh.commercial_use === false) errors.push(`Licencja głosu: silnik ${vh.engine} (${vh.license}) pozwala tylko na użycie niekomercyjne — korespondencja handlowa jest zablokowana. Przełącz serwer głosu na Chatterbox (MIT) albo wyślij wiadomość bez Twojego głosu.`);
+  if ((d.voice_media || d.video_id) && !vh) warnings.push('Nie sprawdzono licencji silnika głosu — sprawdź serwer w „Mój głos” przed wysyłką.');
   for (const r of rec) if (!isEmail(r)) errors.push(`Nieprawidłowy adres: ${r}`);
   const L = LIMITS[a.kind];
   if (rec.length > L.maxRecipients) errors.push(`Za dużo odbiorców (${rec.length}) — konto ${a.address} służy do korespondencji 1:1 (limit ${L.maxRecipients}). Masowa wysyłka jest wyłączona.`);

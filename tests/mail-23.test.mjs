@@ -175,11 +175,11 @@ test('M14 luki w treści („[UZUPEŁNIJ: …]”) blokują wysyłkę — ALTER 
   assert.deepEqual(mail.placeholders('a [TODO cena] b [Uzupełnij: termin]'), ['[TODO cena]', '[Uzupełnij: termin]']);
 });
 
-test('M15 ostrzeżenie licencyjne: silnik głosu tylko niekomercyjny → ostrzeżenie przy wiadomości z Twoim głosem', async () => {
+test('M15 blokada licencyjna: silnik głosu tylko niekomercyjny → wiadomość handlowa z Twoim głosem zablokowana', async () => {
   const d = await mail.createDraft(dom.id, { to: 'klaus@handel-a.example', subject: 'Angebot', text: 'Hallo Klaus, anbei das Angebot.', kind: 'glos' });
   await store.put('mail', { ...mail.message(d.id), voice_media: 'm1' });
   await store.setSetting('voiceHealth', { engine: 'xtts-v2', license: 'CPML (niekomercyjna)', commercial_use: false });
-  assert.match(mail.preflight(d.id).warnings.join(' '), /tylko na użycie niekomercyjne/);
+  const pf = mail.preflight(d.id); assert.equal(pf.ok, false); assert.match(pf.errors.join(' '), /tylko na użycie niekomercyjne — korespondencja handlowa jest zablokowana/);
   await store.setSetting('voiceHealth', { engine: 'chatterbox-multilingual', license: 'MIT', commercial_use: true });
-  assert.doesNotMatch(mail.preflight(d.id).warnings.join(' '), /niekomercyjne/);
+  assert.doesNotMatch([...mail.preflight(d.id).errors, ...mail.preflight(d.id).warnings].join(' '), /niekomercyjne/);
 });
