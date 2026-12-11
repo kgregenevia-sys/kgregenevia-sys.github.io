@@ -1,5 +1,16 @@
 # Zmiany
 
+## 1.0.0-rc.5 — 2026-12-11 (kompleksowe dokończenie produktu — etap 1)
+- **Centrum korespondencji**: Gmail (systemowa zgoda Google) i poczta domenowa (Resend), wątki, odpowiedź/przekazanie, DW/UDW, podpisy, załączniki, statusy doręczenia, ochrona przed duplikatem, ostrzeżenia SPF/DKIM i o poleceniach w treści; odpowiedź AI z całego wątku w języku rozmówcy; luki „[UZUPEŁNIJ…]” blokują wysyłkę.
+- **Wiadomości wideo w 15 krokach**: tłumaczenie, Twój głos, film H.264/MP4 (WebCodecs), kadr, szablon HTML z transkrypcją i znakiem AI, odnośnik z Dysku wygasający po 30 dniach.
+- **Biometria** (Android Keystore + BiometricPrompt, PIN awaryjny).
+- **Współpraca agentów**: delegowanie, weryfikacja przez innego agenta, eskalacja do Stwórcy, blokada pętli i poszerzania uprawnień, STOP.
+- **Skanery zachowania**: głos (wysokość, intonacja, tempo, pauzy), ruch głowy, spojrzenie, mruganie, gesty; profile sterują głosem, postacią i zasadami; wierność głosu z korektą; wywiady „komunikacja” i „wartości”; wznawialne pierwsze uruchomienie.
+- **Wiele prywatnych wizytówek** (publikacja: PIN + zgoda), **pomiary rozmowy na żywo** i macierz języków z udanych prób, **tłumacz na żywo**, **podsumowanie tygodnia**, **kursy i quizy**.
+- **Serwer głosu**: token obowiązkowy, kolejka 429, dzielenie długich tekstów bez spaCy, sprzątanie, autostart Windows z zaporą; **drugi silnik Chatterbox (MIT, użycie komercyjne)**; ostrzeżenie licencyjne XTTS.
+- **Interfejs**: sekcja Komunikacja, „Czeka na Ciebie”, poprawki układu.
+- **Testy**: 181 jednostkowych, e2e v19–v23, te same e2e na pakiecie z APK.
+
 ## 1.0.0-rc.4 — 2026-12-10 (etap D: pierwsze testy z prawdziwym modelem Gemini)
 - **Wybór modeli po rzeczywistym sprawdzeniu** przy zapisie klucza: 8 krótkich zapytań, wynik widoczny przy kluczu (działa / wycofany / poza darmową pulą / dzienny limit). Wycofane `gemini-2.5-*` nie są już wybierane.
 - **Zapasowy model tego samego dostawcy**: wycofany (404), przeciążony (503) albo z wyczerpanym limitem (429) → kolejny działający model; limit dzienny = model pomijany do resetu (północ czasu USA, 9:00 w Polsce), limit 0 = niedostępny na koncie. Blokada dostawcy i limit kosztów sprawdzane przed każdą próbą; model wymuszony w Laboratorium nigdy nie jest podmieniany.

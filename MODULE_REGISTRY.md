@@ -241,3 +241,37 @@ Nie są liczone jako nowe kryteria — to poprawki istniejących.
 | **Centrum Stwórcy** | Centrum Stwórcy, Centrum kosztów, Bezpieczeństwo, Aktualizacje, Ustawienia, Zdjęcia i nagrania |
 
 Wyszukiwarka w menu znajduje wszystkie 37 ekranów (`ui_audit`). Każdy ekran ma adres (`#brainmap`, `#costs`…), przycisk „?” z pomocą i krótki opis.
+
+## rc.5 — zmiany stanu modułów i nowe kryteria (polecenie „Kompleksowe dokończenie produktu 1.0.0”)
+
+Legenda poziomów: Z = zaprojektowane · W = wdrożone · A = test automatyczny · U = test na urządzeniu · S = akceptacja Stwórcy.
+
+| ID | Kryterium | Z | W | A | U | S | Dowód |
+|---|---|---|---|---|---|---|---|
+| N01 | Zaszyfrowana kopia (kod, sekrety, materiały prywatne) i test odtworzenia | ✓ | ✓ | ✓ | — | ☐ | raport rc.5 §6 |
+| N02 | Biometria: Keystore, BiometricPrompt, PIN awaryjny, unieważnienie po nowym odcisku | ✓ | ✓ | ✓ | ☐ | ☐ | `biometric-22`, v19 |
+| N03 | Wiele kont pocztowych, bez mieszania tożsamości | ✓ | ✓ | ✓ | ☐ | ☐ | `mail-23` M1–M2, v19 |
+| N04 | Odebrane/wysłane/szkice/szukaj/wątki/odpowiedź/przekazanie/DW/UDW/podpisy/załączniki | ✓ | ✓ | ✓ | ☐ | ☐ | `mail-23`, v19 |
+| N05 | Ochrona przed duplikatem i prawdziwe potwierdzenia/statusy doręczenia | ✓ | ✓ | ✓ | ☐ | ☐ | `mail-23` M9–M11 |
+| N06 | AI analizuje cały wątek; polecenia z obcych maili nie przejmują kontroli | ✓ | ✓ | ✓ (prawdziwy model) | ☐ | ☐ | v19 GEMINI=real |
+| N07 | Luki „[UZUPEŁNIJ]” blokują nagranie i wysyłkę | ✓ | ✓ | ✓ | — | ☐ | `mail-23` M14, v19 |
+| N08 | Wiadomość wideo 15 kroków, szablon HTML, MP4 H.264, kadr, transkrypcja, znak AI | ✓ | ✓ | ✓ (prawdziwy głos) | ☐ | ☐ | v19, ffprobe |
+| N09 | Odnośnik do filmu wygasający i odwoływalny | ✓ | ✓ | ◐ (logika) | ☐ | ☐ | `videomail` |
+| N10 | Agent–agent: ID, historia, weryfikacja przez innego agenta, eskalacja, STOP, brak poszerzania uprawnień | ✓ | ✓ | ✓ | — | ☐ | `agentbus-24`, v20 |
+| N11 | Skaner głosu (wysokość, intonacja, tempo, pauzy) z kontrolą jakości | ✓ | ✓ | ✓ | ☐ | ☐ | `behavior-25`, v21 |
+| N12 | Skaner ruchu głowy, spojrzenia, mrugania | ✓ | ✓ | ✓ | ☐ | ☐ | `behavior-25`, v21 |
+| N13 | Skaner gestów | ✓ | ✓ | ◐ (brak dłoni w nagraniu testowym) | ☐ | ☐ | v21 |
+| N14 | Profile wpływają na głos, postać, prompty — tylko po zatwierdzeniu | ✓ | ✓ | ✓ | ☐ | ☐ | B8 |
+| N15 | Wierność głosu per cecha z historią i korektą | ✓ | ✓ | ✓ | — | ☐ | B9, raport §4 |
+| N16 | Wywiady komunikacja/wartości, wywiad wznawialny, profil z wywiadu | ✓ | ✓ | ◐ | ☐ | ☐ | ekran Skanery |
+| N17 | Pierwsze uruchomienie wznawialne | ✓ | ✓ | ✓ | ☐ | ☐ | v21 |
+| N18 | Wiele wizytówek, publikacja tylko za zgodą | ✓ | ✓ | ✓ | ☐ | ☐ | `cards-26`, v22 |
+| N19 | Pomiary rozmowy na żywo, macierz języków z udanych prób | ✓ | ✓ | ✓ | ☐ | ☐ | `latency-26`, v22 |
+| N20 | Tłumacz rozmowy na żywo | ✓ | ✓ | ◐ (bez mikrofonu) | ☐ | ☐ | `extra-26` T1 |
+| N21 | Podsumowanie tygodnia | ✓ | ✓ | ✓ | — | ☐ | `extra-26` W1, v22 |
+| N22 | Kursy i quizy z powtórkami | ✓ | ✓ | ✓ | — | ☐ | `extra-26` A1, v22 |
+| N23 | Serwer głosu: token, kolejka 429, sprzątanie, limit, autostart, zapora | ✓ | ✓ | ✓ (żywy serwer) | ☐ (Windows) | ☐ | raport §3 |
+| N24 | Silnik głosu dopuszczający użycie komercyjne + ostrzeżenie licencyjne | ✓ | ✓ | ✓ | ☐ | ☐ | M15, synteza PL/DE |
+| N25 | Aktualizacja rc.4 → rc.5 bez utraty danych | ✓ | ✓ | ✓ | ☐ | ☐ | v23 |
+
+Zmiany stanu modułów: 9 (tłumacz na żywo ✓ logika), 11 (agent–agent ✓), 13 (Gmail/domena: logika ✓, czeka na klienta OAuth i klucz Resend), 14 (MP4 H.264 ✓), 15 (wiele wizytówek ✓), 17 (podsumowanie tygodnia ✓), 19 (kursy ✓, quizy ✓), 20 (biometria wdrożona, test na telefonie ☐).

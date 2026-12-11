@@ -1,6 +1,22 @@
-# ALTER 1.0.0-rc.4 — testy wymagające fizycznego telefonu
+# ALTER 1.0.0-rc.5 — testy wymagające fizycznego telefonu
 
 Tych punktów nie da się w pełni sprawdzić w przeglądarce testowej. Zaznacz ✓ / ✗ i opisz, co widzisz.
+
+## T. Nowe w rc.5 (ok. 40 min) — od tego zależy przejście na 1.0.0
+Plik: `ALTER-AI-1.0.0-rc.5.apk`, SHA-256 `58c2ecb26bea3c508eedee0330ff5ecad613559984198954fd9a59ff18a3e21f` — instaluj na rc.4 (aktualizacja, dane zostają).
+
+1. **Aktualizacja**: po instalacji wszystko z rc.4 jest; ☰ → Aktualizacje pokazuje 1.0.0-rc.5 i migrację 3→4; wizytówka jest na liście wizytówek z 🔒.
+2. **Biometria**: ☰ → Bezpieczeństwo → włącz (PIN) → zamknij aplikację → otwórz: okno odcisku palca/twarzy odblokowuje bez PIN-u. Anuluj okno → PIN działa. Dodaj nowy odcisk w ustawieniach telefonu → ALTER prosi o PIN i wyłącza biometrię.
+3. **Pomiar głosu**: ☰ → Skanery i profil → Głos → czytasz tekst, mówisz 15 s. Czy wynik ma Hz, tempo, pauzy? Zatwierdź.
+4. **Ruch głowy i spojrzenie**: telefon stabilnie, mów 20 s. Czy mruganie zostało zmierzone (wymaga ≥10 kl./s — liczba kl./s jest w wyniku)?
+5. **Gesty**: dłonie przy twarzy, gestykuluj. Czy „dłonie w kadrze” > 15%?
+6. **Gmail** (po konfiguracji klienta OAuth, raport sekcja 7 B2): Centrum korespondencji → + Konto → Gmail → „Połącz z Google” → systemowe okno zgody → „Sprawdź połączenie” → Pobierz pocztę.
+7. **Poczta domenowa**: klucz Resend → Pobierz pocztę → wątek → „ALTER: przygotuj odpowiedź”. **Nie wysyłaj** do klienta — tylko na adres testowy.
+8. **Film**: Odpowiedz wideo → Mój głos → Wygeneruj film. Pod filmem: czy jest „MP4 · H264 + AAC” (cel) czy „+ OPUS”? Odtwórz film w galerii telefonu.
+9. **Tłumacz**: ☰ → Tłumacz na żywo → Niemiecki → „Mówię ja” → powiedz zdanie po polsku → czy słyszysz niemieckie tłumaczenie? Potem „Mówi rozmówca” (ktoś mówi po niemiecku) → czy słyszysz polski?
+10. **Czasy**: ☰ → Mój głos → „Rozmowa na żywo — pomiary”: zapisz czasy „Pierwsze słowa” i „Start mowy” dla PL i DE.
+11. **Agenci**: Fabryka → 2 reprezentacje → Współpraca agentów → przekaż zadanie → wykonaj → zatwierdź innym agentem → STOP → wznów PIN-em.
+12. **Pulpit**: „Czeka na Ciebie” — czy każdy wiersz prowadzi we właściwe miejsce?
 
 ## K. Klucz Gemini (najpierw to — 3 min)
 1. ☰ → Silnik AI i modele → wklej swój klucz `AQ.…` → „Zapisz i sprawdź”. Pod kluczem pojawi się lista sprawdzonych modeli: ✓ działa / ✗ wycofany / ✗ limit 0 / ⚠ dzienny limit.
