@@ -9,6 +9,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 OUT=${1:-/home/claude/out}; mkdir -p "$OUT"
 LOG=$(mktemp -d)/build; mkdir -p "$LOG"
 SDK=${ANDROID_HOME:-/opt/android-sdk}; BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+export ANDROID_HOME="$SDK" # czysta kopia (np. odtworzona z archiwum) nie ma android/local.properties
 EXPECTED_CERT=${ALTER_CERT_SHA256:-ac0373f2908611df52314983266e662ea08df5db366758d74272fedff0dddebc}
 fail() { echo "BŁĄD KOMPILACJI: $*" >&2; exit 1; }
 ok() { echo "OK  $*"; }

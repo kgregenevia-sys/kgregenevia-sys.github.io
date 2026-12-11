@@ -16,6 +16,7 @@ import * as scanner from './scanner.js';
 import { toPixels } from './facegeo.js';
 import { MODES, LOCKED_CORE, detectConflicts, diffLines, brainToText, parseBrainText } from './brains.js';
 import { PROVIDERS, listModels, probeModels } from './providers.js';
+import * as bio from './biometric.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -85,6 +86,14 @@ function renderLock(hasPin) {
       await afterUnlock();
     } catch (e) { msg.textContent = e.message; msg.style.color = 'var(--red)'; pin.value = ''; }
   };
+  const bioBtn = h('button', { class: 'ghost', 'data-bio-unlock': '', style: 'display:none', onclick: async () => {
+    const r = await bio.unlock();
+    if (r.ok) return afterUnlock();
+    if (r.message) { msg.textContent = r.message; msg.style.color = 'var(--red)'; }
+    if (r.reason === 'invalidated' || r.reason === 'stale') bioBtn.style.display = 'none';
+    pin.focus();
+  } }, '👆 Odblokuj odciskiem palca / twarzą');
+  if (hasPin) bio.status().then((st) => { if (st.enabled && st.available) { bioBtn.style.display = ''; msg.textContent = 'Odcisk palca / twarz albo PIN (awaryjnie).'; bioBtn.click(); } });
   pin.addEventListener('keydown', (e) => e.key === 'Enter' && (hasPin ? go() : pin2.focus()));
   pin2.addEventListener('keydown', (e) => e.key === 'Enter' && go());
   $app.append(h('div', { class: 'lock' },
@@ -93,6 +102,7 @@ function renderLock(hasPin) {
     pin, hasPin ? null : pin2,
     h('button', { class: 'primary', onclick: go }, hasPin ? 'Odblokuj' : 'Ustaw PIN i zacznij'),
     msg,
+    hasPin ? bioBtn : null,
     hasPin ? h('button', { class: 'ghost', onclick: () => restoreFromBackup() }, 'Przywróć z kopii zapasowej') : h('button', { class: 'ghost', onclick: () => restoreFromBackup() }, 'Mam kopię z innego urządzenia'),
   ));
   setTimeout(() => pin.focus(), 50);
@@ -1501,6 +1511,21 @@ function renderIntegrations(m) {
 }
 
 // ---------- Bezpieczeństwo ----------
+/** Biometria: stan sprzętu, włączenie (PIN), wyłączenie. PIN zawsze zostaje awaryjnym odblokowaniem. */
+function bioBox() {
+  const box = h('div', { 'data-bio': '', style: 'margin:8px 0' }, h('div', { class: 'muted' }, 'Sprawdzam biometrię…'));
+  bio.status().then((st) => {
+    const label = st.enabled ? '✓ Odblokowanie biometrią włączone (klucz w Android Keystore, unieważniany po dodaniu nowego odcisku)' : st.available ? 'Biometria dostępna — wyłączona' : bio.reasonText(st.reason);
+    box.replaceChildren(h('div', { class: st.enabled ? '' : 'muted' }, label),
+      st.enabled ? h('button', { class: 'ghost', onclick: async () => { await bio.disable(); toast('Biometria wyłączona — odblokowanie tylko PIN-em.'); renderTab(); } }, 'Wyłącz biometrię')
+      : st.available ? h('button', { class: 'primary', onclick: async () => {
+        const pin = prompt('PIN — włączenie odblokowania biometrią:'); if (!pin) return;
+        try { await bio.enable(pin); toast('Biometria włączona. PIN nadal działa jako odblokowanie awaryjne.'); } catch (e) { toast(e.message); }
+        renderTab();
+      } }, 'Włącz odblokowanie biometrią') : null);
+  });
+  return box;
+}
 function renderGuardian(m) {
   const p = prefs();
   const inj = store.all('events').filter((e) => e.type === 'guard.injection').slice(-10).reverse();
@@ -1508,7 +1533,7 @@ function renderGuardian(m) {
   const delBtn = (label, desc, fn) => h('div', { class: 'list-item' }, h('div', { class: 'row' }, h('b', { class: 'grow' }, label), h('button', { class: 'shrink danger', onclick: async () => { const ok = await pinGate(`PIN — ${label}`); if (!ok) return; const n = await fn(); await store.logEvent('guardian.deleted', { what: label, count: n }); toast(`Usunięte (${n}).`); renderTab(); } }, 'Usuń')), h('div', { class: 'muted' }, desc));
   m.append(h('h2', {}, 'Bezpieczeństwo'),
     sec('⏻ Globalny wyłącznik', h('div', { class: 'row' }, h('b', {}, p.killSwitch ? 'Agent WYŁĄCZONY' : 'Agent włączony'), h('button', { class: `shrink ${p.killSwitch ? 'primary' : 'danger'}`, onclick: async () => { await setGlobalStop(!p.killSwitch); await store.logEvent('security.kill_switch', { on: !p.killSwitch }); renderTab(); } }, p.killSwitch ? 'Włącz' : 'Wyłącz wszystko')), h('div', { class: 'muted' }, 'Zatrzymuje rozmowę, nasłuch, kolejkę agenta i wszystkie instancje.')),
-    sec('🔐 Dostęp', h('div', { class: 'muted' }, 'PIN + szyfrowanie AES-GCM (klucz z PIN-u, 310 000 iteracji). Blokada po 15 min w tle. Biometria urządzenia: niedostępna w tej wersji (wymaga modułu natywnego).'), h('button', { style: 'margin-top:6px', onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj teraz')),
+    sec('🔐 Dostęp', h('div', { class: 'muted' }, 'PIN + szyfrowanie AES-GCM (klucz z PIN-u, 310 000 iteracji). Blokada po 15 min w tle.'), bioBox(), h('button', { style: 'margin-top:6px', onclick: async () => { await voice.stopAll(); store.lock(); renderLock(true); } }, '🔒 Zablokuj teraz')),
     sec('🛡 Ochrona instrukcji', h('div', { class: 'muted' }, 'Tekst z ekranu, wklejone dokumenty i wiadomości rozmówców są oznaczane jako dane — nie polecenia. Zmiany mózgu blokują próby obejścia zasad.'), inj.length ? inj.map((e) => h('div', { class: 'muted' }, `${String(e.ts).slice(0, 16)} · wykryto w: ${e.detail?.source}`)) : h('div', { class: 'muted' }, 'Brak wykrytych prób.')),
     sec('🧪 Samokontrola', h('button', { onclick: async () => {
       const res = [];
