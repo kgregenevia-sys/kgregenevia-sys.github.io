@@ -30,7 +30,7 @@ export function renderVideo(app) {
         let audio = null;
         if (st.voice === 'klon') { prog.textContent = 'Generuję Twój głos na serwerze głosu…'; const r = await apihub.synthMyVoice(st.text, st.lang); audio = r.blob; }
         prog.textContent = 'Nagrywam animację zsynchronizowaną z głosem…';
-        const r = await video.record({ text: st.text, lang: st.lang, audioBlob: audio, avatar, background: st.background, format: st.format, framing: st.framing, captions: st.captions, ownerName: owner, onFrame: (n, ms) => { if (n % 15 === 0) prog.textContent = `Nagrywam… ${(ms / 1000).toFixed(1)} s`; } });
+        const r = await video.record({ aacEncode: audio && apihub.voiceServer() ? (b) => apihub.encodeAac(b) : null, text: st.text, lang: st.lang, audioBlob: audio, avatar, background: st.background, format: st.format, framing: st.framing, captions: st.captions, ownerName: owner, onFrame: (n, ms) => { if (n % 15 === 0) prog.textContent = `Nagrywam… ${(ms / 1000).toFixed(1)} s`; } });
         const v = await video.saveVideo({ text: st.text, lang: st.lang, background: st.background, format: st.format, framing: st.framing, captions: st.captions, withVoice: r.withVoice, durationMs: r.durationMs, frames: r.frames, width: r.width, height: r.height }, r.blob);
         st.msg = `Gotowe: ${(r.durationMs / 1000).toFixed(1)} s, ${r.frames} klatek.`; st.last = v.id; avatar?.stop?.(); app.renderTab(); return;
       } catch (err) { prog.textContent = `Nie udało się: ${err.message}`; await video.logAttempt(st, err.message); }

@@ -82,3 +82,35 @@ th = [threading.Thread(target=lambda: [mt.add(1.0, "tts") for _ in range(50)]) f
 [t.start() for t in th]; [t.join() for t in th]
 check("C13 zapis warunkowy: brak zgubionych sekund przy dwóch równoległych instancjach", st.get(C.month_key())[0]["seconds"] == 100.0)
 print(f"test_cloud: {ok}/14 PASS")
+
+# ---- rc.6: AAC, idempotencja, brak danych w logach ----
+import contextlib, subprocess as sp
+OK2 = 0
+def check2(name, cond):
+    global OK2
+    assert cond, name; OK2 += 1; print("  ✓", name)
+C.meter.s = C.MemStore(); C.cloud["last_activity"] = time.time()
+logbuf = io.StringIO()
+with contextlib.redirect_stdout(logbuf), contextlib.redirect_stderr(logbuf), TestClient(C.app) as c:
+    import base64 as b64
+    r = c.post("/encode/aac", headers=H, json={"wav_b64": b64.b64encode(wav_bytes(2.0)).decode()})
+    open(os.path.join(TMP, "a.aac"), "wb").write(r.content)
+    pr = sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "csv=p=0", os.path.join(TMP, "a.aac")], capture_output=True, text=True).stdout.strip()
+    aac_ok = r.status_code == 200 and r.content[:2] == b"\xff\xf1" and pr.startswith("aac,48000,1")
+    r = c.post("/encode/aac", json={"wav_b64": "AAAA"})
+    aac_auth = r.status_code == 401
+    c.post("/enroll?consent=tak", headers=H, files={"file": ("a.wav", wav_bytes(), "audio/wav")})
+    n0 = calls["infer"]; SECRET_TEXT = "Tajna cena 1 234 567 EUR dla klienta X"
+    h2 = {**H, "idempotency-key": "zad-1"}
+    r1 = c.post("/tts", headers=h2, json={"text": SECRET_TEXT, "language": "pl"})
+    r2 = c.post("/tts", headers=h2, json={"text": SECRET_TEXT, "language": "pl"})
+    r3 = c.post("/tts", headers={**H, "idempotency-key": "zad-1"}, json={"text": "Inna treść", "language": "pl"})
+    idem_ok = r1.status_code == r2.status_code == 200 and r1.content == r2.content and r2.headers.get("x-idempotent-replay") == "1" and calls["infer"] - n0 == 2
+    c.post("/cloud/purge", headers=H)
+    purged_cache = len(C.base.IDEM) == 0
+logs = logbuf.getvalue()
+check2("C15 WAV → AAC-LC 48 kHz mono (ADTS), w pamięci; bez tokenu 401", aac_ok and aac_auth)
+check2("C16 ten sam klucz zadania: wynik z pamięci, bez drugiej syntezy; inna treść = nowe zadanie", idem_ok)
+check2("C17 purge czyści też gotowe nagrania z pamięci podręcznej", purged_cache)
+check2("C18 logi serwera nie zawierają treści wypowiedzi ani danych próbek", SECRET_TEXT not in logs and "RIFF" not in logs and "clean_0" not in logs)
+print(f"test_cloud rc.6: {OK2}/4 PASS")

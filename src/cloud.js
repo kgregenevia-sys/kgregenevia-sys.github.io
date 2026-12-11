@@ -2,9 +2,10 @@
 // Dostawcy są wymienni: 'gcp-cloudrun' (Google Cloud Run) albo 'url' (dowolny serwer głosu pod własnym adresem).
 // Aplikacja nie zależy od jednego silnika ani jednej chmury: serwer głosu ma zawsze ten sam interfejs (/health, /tts, /enroll…).
 //
-// Bezpieczeństwo: klucz konta usługi „alter-phone” leży wyłącznie w zaszyfrowanej bazie telefonu (nie w kodzie, nie w APK).
-// Konto ma minimum uprawnień: wywołanie jednej usługi, start/stop tej usługi, odczyt zużycia i licznika wydatków.
-// Tokeny Google wystawiamy lokalnie (podpis RS256 w WebCrypto) i trzymamy tylko w pamięci, maks. 55 min.
+// Bezpieczeństwo (rc.6): BEZ stałych kluczy w telefonie. Logowanie kontem Google Stwórcy (systemowe okno Google na Androidzie)
+// daje krótkotrwały token dostępu (~1 h). Do wywołania niepublicznej usługi Cloud Run telefon prosi Google (IAM Credentials)
+// o jednorazowy token tożsamości w imieniu konta „alter-invoker”, które ma wyłącznie prawo wywołania tej jednej usługi.
+// Cofnięcie dostępu: myaccount.google.com → Bezpieczeństwo → aplikacje innych firm. Tryb z kluczem konta usługi — tylko awaryjnie.
 import * as store from './store.js';
 import { request } from './net.js';
 
@@ -14,7 +15,7 @@ export const PROVIDERS = {
 };
 // Stawki USD (Cloud Run, rozliczanie za czas żądań; Warszawa = Tier 2 — przyjęte z zapasem). Koszty stałe: rejestr obrazów.
 export const RATES = { cpu: 0.0000336, mem: 0.0000035, arGbMonth: 0.10, arFreeGb: 0.5, imageGb: 5.6 };
-const DEFAULTS = { provider: 'gcp-cloudrun', project: '', region: 'europe-central2', service: 'alter-voice', bucket: '', url: '', vcpu: 4, memGib: 8, limitUsd: 8, budgetUsd: 10, useForVoice: false };
+const DEFAULTS = { provider: 'gcp-cloudrun', auth: 'google', account: '', project: '', projectNumber: '', region: 'europe-central2', service: 'alter-voice', invoker: 'alter-invoker', bucket: '', url: '', vcpu: 4, memGib: 8, limitUsd: 8, budgetUsd: 10, useForVoice: false };
 
 export const config = () => ({ ...DEFAULTS, ...(store.get('settings', 'cloudInfra')?.value || {}) });
 export async function setConfig(patch) {
@@ -30,18 +31,19 @@ export const POLICY_VERSION = 'bio-cloud-1';
 // ---------- klucz konta usługi (telefon) ----------
 export function key() { return store.get('settings', 'cloudSA')?.value || null; }
 export function keyInfo() { const k = key(); return k ? { email: k.client_email, project: k.project_id, id: (k.private_key_id || '').slice(0, 8) } : null; }
+// Tryb awaryjny (niezalecany): klucz konta usługi zaimportowany do zaszyfrowanej bazy. Domyślnie NIEużywany.
 export async function importKey(text) {
   let k; try { k = typeof text === 'string' ? JSON.parse(text) : text; } catch { throw new Error('To nie jest plik klucza JSON.'); }
   if (k?.type !== 'service_account' || !k.client_email || !k.private_key?.includes('PRIVATE KEY') || !k.project_id) throw new Error('Plik nie wygląda na klucz konta usługi Google (service_account).');
   if (!/^alter-phone@/.test(k.client_email)) throw new Error(`To klucz konta ${k.client_email} — zaimportuj klucz konta „alter-phone” (ma tylko potrzebne uprawnienia).`);
   await store.setSetting('cloudSA', { type: k.type, project_id: k.project_id, client_email: k.client_email, private_key_id: k.private_key_id, private_key: k.private_key, token_uri: k.token_uri || 'https://oauth2.googleapis.com/token' });
-  if (!config().project) await setConfig({ project: k.project_id });
+  await setConfig({ auth: 'key', ...(config().project ? {} : { project: k.project_id }) });
   tokens.clear(); await store.logEvent('cloud.key_imported', { email: k.client_email });   // bez treści klucza
   return keyInfo();
 }
 export async function removeKey(pin) {
   if (!(await store.verifyPin(pin))) throw new Error('Błędny PIN.');
-  await store.del('settings', 'cloudSA'); tokens.clear(); await store.logEvent('cloud.key_removed', {});
+  await store.del('settings', 'cloudSA'); await setConfig({ auth: 'google' }); tokens.clear(); await store.logEvent('cloud.key_removed', {});
 }
 
 // ---------- tokeny Google (JWT RS256 → oauth2) ----------
@@ -55,9 +57,29 @@ export async function signJwt(claims, k = key()) {
   const ck = await crypto.subtle.importKey('pkcs8', pemToDer(k.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   return `${data}.${b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', ck, new TextEncoder().encode(data)))}`;
 }
+const authz = () => { const C = globalThis.Capacitor; return globalThis.AlterGoogleAuthz || (C?.isNativePlatform?.() && C.registerPlugin ? C.registerPlugin('GoogleAuthz') : null); };
+export const CLOUD_SCOPES = ['https://www.googleapis.com/auth/cloud-platform'];
+/** Logowanie kontem Google Stwórcy (okno systemowe). interactive=false — tylko odświeżenie bez okna, gdy zgoda już jest. */
+export async function signIn({ interactive = true } = {}) {
+  const p = authz(); if (!p) throw Object.assign(new Error('Logowanie Google działa w aplikacji na telefonie.'), { code: 'NO_NATIVE' });
+  if (!interactive && !store.get('settings', 'cloudGoogle')?.value?.granted) throw Object.assign(new Error('Zaloguj się kontem Google w ☰ → Infrastruktura.'), { code: 'NEED_SIGNIN' });
+  const r = await p.authorize({ scopes: CLOUD_SCOPES, ...(config().account ? { account: config().account } : {}) });
+  tokens.set('access:', { token: r.accessToken, exp: Date.now() + Math.min(3300, r.expiresInSec || 3300) * 1000 });
+  await store.setSetting('cloudGoogle', { granted: true, at: new Date().toISOString(), scopes: r.grantedScopes || CLOUD_SCOPES });   // bez tokenu (żyje tylko w pamięci)
+  await store.logEvent('cloud.signed_in', {}); return true;
+}
+export const signedIn = () => !!store.get('settings', 'cloudGoogle')?.value?.granted;
 async function mint(kind, aud) {
-  const k = key(); if (!k) throw Object.assign(new Error('Brak klucza dostępu do chmury — zaimportuj go w ☰ → Infrastruktura.'), { code: 'NO_KEY' });
   const id = `${kind}:${aud || ''}`; const c = tokens.get(id); if (c && c.exp > Date.now() + 60_000) return c.token;
+  if (config().auth !== 'key' || !key()) {   // tryb domyślny: konto Google, bez kluczy w telefonie
+    if (kind === 'access') { await signIn({ interactive: false }); return tokens.get('access:').token; }
+    const cf = config(); if (!cf.project) throw new Error('Brak projektu Google Cloud — przejdź kreator w ☰ → Infrastruktura.');
+    const sa = `${cf.invoker}@${cf.project}.iam.gserviceaccount.com`;
+    const r = await request(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(sa)}:generateIdToken`, { method: 'POST', headers: { authorization: `Bearer ${await mint('access')}` }, json: { audience: aud, includeEmail: true }, timeoutMs: 20000 });
+    if (!r.data?.token) throw new Error('Google nie wydał tokenu tożsamości.');
+    tokens.set(id, { token: r.data.token, exp: Date.now() + 55 * 60_000 }); return r.data.token;
+  }
+  const k = key();
   const iat = Math.floor(Date.now() / 1000);
   const claims = { iss: k.client_email, sub: k.client_email, aud: k.token_uri, iat, exp: iat + 3600, ...(kind === 'id' ? { target_audience: aud } : { scope: 'https://www.googleapis.com/auth/cloud-platform' }) };
   const body = `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${await signJwt(claims, k)}`;

@@ -191,6 +191,19 @@ function attachmentsBox(app, d) {
     d.forward_of ? h('div', { class: 'muted' }, 'Załączniki przekazywanej wiadomości zostaną dołączone.') : null, file);
 }
 
+/** rc.6: fragmenty wypowiedzi — odsłuch, poprawka i ponowne nagranie jednego fragmentu (bez liczenia całości). */
+function segmentsBox(app, d, run) {
+  const segs = vm.segments(d.id); if (!segs.length) return null;
+  const play = async (sg) => { const b = await store.readMedia(sg.media_id); if (!b) return toast('Brak nagrania fragmentu.'); const a = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); a.play().catch(() => toast('Nie udało się odtworzyć.')); };
+  return h('details', { 'data-segments': '', open: true }, h('summary', {}, `Fragmenty wypowiedzi: ${segs.filter((x) => x.media_id).length}/${segs.length} nagranych`),
+    h('div', { class: 'muted', style: 'margin:4px 0' }, 'Popraw tekst jednego fragmentu i nagraj tylko jego — reszta zostaje. Potem „Nagraj film” składa całość bez ponownej syntezy.'),
+    ...segs.map((sg) => h('div', { class: 'list-item', 'data-seg': String(sg.i) },
+      h('textarea', { rows: 2, 'data-seg-text': String(sg.i), onchange: async (e) => { await vm.updateSegment(d.id, sg.i, e.target.value); app.renderTab(); } }, sg.text),
+      h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;margin-top:4px' },
+        sg.media_id ? h('button', { class: 'shrink', 'data-seg-play': String(sg.i), onclick: () => play(sg) }, `▶ ${sg.seconds ? `${sg.seconds.toFixed(1)} s` : 'Odsłuchaj'}`) : h('span', { class: 'muted' }, '○ nie nagrany'),
+        h('button', { class: 'shrink', 'data-seg-regen': String(sg.i), onclick: () => run(`Nagrywam fragment ${sg.i + 1}…`, () => vm.renderSegment(d.id, sg.i, { force: true })) }, sg.media_id ? '↻ Nagraj ponownie' : '🎙 Nagraj fragment')))));
+}
+
 function videoBox(app, d, run) {
   const acc = mail.account(d.account_id); const steps = d.pipeline || {};
   const stage = h('canvas', { class: 'vid-avatar', width: 512, height: 512, 'data-stage': '', style: 'width:100%;max-width:320px;border-radius:10px;display:none;margin:6px auto' });
@@ -207,6 +220,7 @@ function videoBox(app, d, run) {
       h('button', { 'data-script': '', onclick: () => run('Przygotowuję wypowiedź do kamery…', () => vm.makeScript(d.id)) }, '✍️ Wypowiedź z treści'),
       h('button', { 'data-voice': '', onclick: () => run('Generuję Twój głos (serwer głosu)…', () => vm.renderVoice(d.id)) }, '🎙 Mój głos'),
       d.kind !== 'glos' ? h('button', { class: 'primary', 'data-render': '', onclick: () => run('Nagrywam film: głos + ruch ust + mimika…', async () => { stage.style.display = 'block'; const av = app.makeAvatar(stage, 'bust'); try { await vm.renderVideo(d.id, { avatar: av, ownerName: owner }); } finally { av?.stop?.(); } }) }, d.video_id ? '🔁 Wygeneruj film ponownie' : '🎬 Wygeneruj film') : null),
+    segmentsBox(app, d, run),
     stage, player,
     d.video_id ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
       d.video_link ? h('span', { class: 'muted grow' }, `🔗 ${d.video_link} · wygasa ${fmtDate(d.video_drive?.expires_at)}`) : null,

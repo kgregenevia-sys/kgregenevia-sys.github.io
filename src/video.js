@@ -43,7 +43,21 @@ export function captionAt(text, ms, durationMs) {
 // ---------- kodowanie H.264 (WebCodecs) — film odtwarzalny wszędzie (iPhone, Outlook, Gmail) ----------
 const avcLevel = (w, h) => (w * h <= 921_600 ? '1f' : w * h <= 2_097_152 ? '28' : '32');
 /** Najlepszy dostępny zestaw kodeków: H.264 + AAC (uniwersalny) → H.264 + Opus → null (wtedy MediaRecorder). */
-export async function pickCodecs(W, H, sampleRate = 48000, bitrate = 2_500_000) {
+/** rc.6: ramki ADTS (AAC-LC) → surowe ramki + AudioSpecificConfig do kontenera MP4 (bez ponownego kodowania). */
+export function parseAdts(u8) {
+  const SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+  const frames = []; let i = 0, sr = 0, ch = 0, prof = 1;
+  while (i + 7 <= u8.length) {
+    if (u8[i] !== 0xff || (u8[i + 1] & 0xf0) !== 0xf0) { i++; continue; }
+    const hl = (u8[i + 1] & 1) ? 7 : 9; prof = ((u8[i + 2] >> 6) & 3) + 1; const fi = (u8[i + 2] >> 2) & 15; ch = ((u8[i + 2] & 1) << 2) | (u8[i + 3] >> 6);
+    const len = ((u8[i + 3] & 3) << 11) | (u8[i + 4] << 3) | (u8[i + 5] >> 5); if (len < hl || i + len > u8.length) break;
+    sr = SR[fi]; frames.push(u8.subarray(i + hl, i + len)); i += len;
+    if (!frames.fi) frames.fi = fi;
+  }
+  const fi = frames.fi ?? 3;
+  return { frames, sampleRate: sr, channels: ch || 1, asc: new Uint8Array([(prof << 3) | (fi >> 1), ((fi & 1) << 7) | ((ch || 1) << 3)]) };
+}
+export async function pickCodecs(W, H, sampleRate = 48000, bitrate = 2_500_000, externalAac = null) {
   if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
   let video = null;
   for (const prof of ['42', '4d', '64']) {
@@ -52,6 +66,7 @@ export async function pickCodecs(W, H, sampleRate = 48000, bitrate = 2_500_000) 
   }
   if (!video) return null;
   for (const [audio, mux] of [['mp4a.40.2', 'aac'], ['opus', 'opus']]) {
+    if (audio === 'opus' && externalAac) return { video, audio: 'mp4a.40.2', mux: 'aac', sampleRate: 48000, external: externalAac };   // brak kodera AAC w telefonie → AAC z serwera głosu
     for (const sr of [sampleRate, 48000]) {
       try { if ((await AudioEncoder.isConfigSupported({ codec: audio, sampleRate: sr, numberOfChannels: 1, bitrate: 96_000 })).supported) return { video, audio, mux, sampleRate: sr }; } catch { /* następny */ }
     }
@@ -76,6 +91,12 @@ async function makeMp4Encoder(W, H, codecs, bitrate) {
     frame(canvas, us) { if (err || venc.state !== 'configured' || us <= last) return; if (venc.encodeQueueSize > 8) return; last = us; const f = new VideoFrame(canvas, { timestamp: us, duration: 33_333 }); venc.encode(f, { keyFrame: n++ % 60 === 0 }); f.close(); },
     async audio(buf) {
       if (!codecs.mux || !buf) return;
+      if (codecs.external) {   // gotowe AAC (ADTS) — tylko pakujemy ramki do MP4
+        const a = parseAdts(new Uint8Array(await codecs.external())); if (!a.frames.length) throw new Error('Serwer nie zwrócił dźwięku AAC');
+        const dur = (1024 / a.sampleRate) * 1e6;
+        a.frames.forEach((f, k) => { try { muxer.addAudioChunkRaw(f, 'key', Math.round(k * dur), Math.round(dur), k ? undefined : { decoderConfig: { codec: 'mp4a.40.2', sampleRate: a.sampleRate, numberOfChannels: a.channels, description: a.asc } }); } catch (e) { err = e; } });
+        return;
+      }
       const pcm = await resample(buf, codecs.sampleRate);
       const aenc = new AudioEncoder({ output: (c, m) => { try { muxer.addAudioChunk(c, m); } catch (e) { err = e; } }, error: (e) => { err = e; } });
       aenc.configure({ codec: codecs.audio, sampleRate: codecs.sampleRate, numberOfChannels: 1, bitrate: 96_000 });
@@ -88,7 +109,7 @@ async function makeMp4Encoder(W, H, codecs, bitrate) {
   };
 }
 
-export async function record({ text, lang, audioBlob = null, avatar, background = 'gabinet', format = 'pion', framing = 'head', captions = true, ownerName = '', bgImage = null, onFrame = null, bitrate = 2_500_000, encoder = 'auto' }) {
+export async function record({ text, lang, audioBlob = null, avatar, background = 'gabinet', format = 'pion', framing = 'head', captions = true, ownerName = '', bgImage = null, onFrame = null, bitrate = 2_500_000, encoder = 'auto', aacEncode = null }) {
   const F = FORMATS[format] || FORMATS.pion; const W = F.w, H = F.h;
   const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d');
   avatar.setFraming?.(framing);
@@ -100,7 +121,7 @@ export async function record({ text, lang, audioBlob = null, avatar, background 
     src = ac.createBufferSource(); src.buffer = buf; analyser = ac.createAnalyser(); analyser.fftSize = 1024; dest = ac.createMediaStreamDestination();
     src.connect(analyser); analyser.connect(dest);
   } else durationMs = Math.max(2500, Math.min(60000, String(text).length * 70));
-  const codecs = encoder === 'mediarecorder' ? null : await pickCodecs(W, H, buf?.sampleRate || 48000, bitrate).catch(() => null);
+  const codecs = encoder === 'mediarecorder' ? null : await pickCodecs(W, H, buf?.sampleRate || 48000, bitrate, aacEncode && audioBlob ? () => aacEncode(audioBlob) : null).catch(() => null);
   const wc = codecs && (!buf || codecs.mux) ? await makeMp4Encoder(W, H, codecs, bitrate).catch(() => null) : null;
   let mime, rec = null; const chunks = [];
   if (wc) mime = `video/mp4;codecs=${codecs.video}${buf ? `,${codecs.audio}` : ''}`;

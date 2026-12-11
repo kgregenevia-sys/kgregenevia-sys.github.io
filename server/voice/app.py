@@ -48,6 +48,30 @@ _waiting = 0; _wlock = threading.Lock()
 LAZY = os.environ.get("ALTER_LAZY_MODEL") == "1"
 HOOKS = {"before": lambda kind: None, "after": lambda kind, seconds: None, "info": lambda: None}
 _mlock = threading.Lock()
+# rc.6: ochrona przed wielokrotnym wykonaniem tego samego zadania (ponowienie po zerwanym połączeniu, podwójne kliknięcie).
+# Klucz = nagłówek Idempotency-Key + skrót treści żądania. Wynik trzymany WYŁĄCZNIE w RAM (maks. 24 pozycje, 30 min).
+from collections import OrderedDict
+IDEM = OrderedDict(); IDEM_TTL = int(os.environ.get("ALTER_IDEM_TTL_S", "1800")); _ilock = threading.Lock(); _inflight = {}
+
+
+def idem_get_or_wait(key):
+    """Zwraca (wynik|None, czy_ja_licze). Gdy to samo zadanie już się liczy — czeka na jego wynik zamiast liczyć drugi raz."""
+    with _ilock:
+        for k in [k for k, v in IDEM.items() if time.time() - v[0] > IDEM_TTL]: IDEM.pop(k, None)
+        if key in IDEM: return IDEM[key][1], False
+        ev = _inflight.get(key)
+        if ev is None: _inflight[key] = threading.Event(); return None, True
+    ev.wait(900)
+    with _ilock: return (IDEM[key][1] if key in IDEM else None), False
+
+
+def idem_done(key, result):
+    with _ilock:
+        if result is not None:
+            IDEM[key] = (time.time(), result)
+            while len(IDEM) > 24: IDEM.popitem(last=False)
+        ev = _inflight.pop(key, None)
+    if ev: ev.set()
 
 
 def ensure_model():
@@ -229,13 +253,23 @@ def split_text(text: str, lang: str) -> list[str]:
 
 
 @app.post("/tts")
-def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
+def tts(req: TTSReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None), idempotency_key: str | None = Header(None)):
     auth(authorization, x_alter_token)
-    HOOKS["before"]("tts")
-    t_hook = time.time()
+    key = None
+    if idempotency_key:
+        key = idempotency_key[:120] + ":" + hashlib.sha256(json.dumps([req.text, req.language, req.style, req.speed], ensure_ascii=False).encode()).hexdigest()[:24]
+        hit, mine = idem_get_or_wait(key)
+        if hit is not None:   # to samo zadanie już wykonane — oddajemy wynik bez ponownego liczenia (i bez kosztu syntezy)
+            body, hdrs = hit; return Response(body, media_type="audio/wav", headers={**hdrs, "X-Idempotent-Replay": "1"})
+        if not mine: key = None   # poprzednie wykonanie się nie udało — liczymy normalnie
+    t_hook = time.time(); result = None
     try:
-        return _tts(req)
+        HOOKS["before"]("tts")
+        r = _tts(req)
+        if key: result = (r.body, {k: v for k, v in r.headers.items() if k.lower().startswith("x-")})
+        return r
     finally:
+        if key: idem_done(key, result)
         HOOKS["after"]("tts", time.time() - t_hook)
 
 
@@ -287,6 +321,27 @@ def _synth(req, lang, st, speed):
     s["avg_ms"] = int((s["avg_ms"] * s["count"] + ms) / (s["count"] + 1)); s["count"] += 1; s["last_ms"] = ms; s["last_ok_at"] = now()
     buf = io.BytesIO(); sf.write(buf, wav, 24000, format="WAV")
     return Response(buf.getvalue(), media_type="audio/wav", headers={"X-Synth-Ms": str(ms), "X-Audio-Seconds": f"{secs:.2f}", "X-Audio-Rms": f"{rms:.4f}", "X-Audio-Peak": f"{peak:.3f}", "X-Audio-Clipping": f"{clip:.4f}", "X-Voice-Style": req.style, "X-Text-Parts": str(len(parts))})
+
+
+class AacReq(BaseModel):
+    wav_b64: str
+    bitrate_k: int = 96
+
+
+@app.post("/encode/aac")
+def encode_aac(req: AacReq, authorization: str | None = Header(None), x_alter_token: str | None = Header(None)):
+    """rc.6: WAV → AAC-LC (ADTS, 48 kHz, mono) — dla filmów MP4 H.264 + AAC odtwarzanych wszędzie (iPhone, Outlook).
+    Telefon bez sprzętowego kodera AAC wysyła tu gotowy dźwięk; serwer niczego nie zapisuje (potok w pamięci)."""
+    auth(authorization, x_alter_token)
+    import base64
+    try: wav = base64.b64decode(req.wav_b64, validate=True)
+    except Exception: raise HTTPException(400, "Nieprawidłowe dane audio (base64)")
+    if len(wav) > MAX_UPLOAD: raise HTTPException(413, "Nagranie za duże (maks. 25 MB)")
+    br = max(48, min(192, req.bitrate_k))
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", "-ac", "1", "-ar", "48000", "-c:a", "aac", "-b:a", f"{br}k", "-f", "adts", "pipe:1"],
+                       input=wav, capture_output=True, timeout=180)
+    if r.returncode != 0 or not r.stdout: raise HTTPException(422, "Nie udało się zakodować dźwięku do AAC")
+    return Response(r.stdout, media_type="audio/aac", headers={"X-Aac-Bitrate": f"{br}k"})
 
 
 @app.post("/enroll")

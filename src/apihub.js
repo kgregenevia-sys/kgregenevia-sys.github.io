@@ -62,7 +62,7 @@ export async function voiceServerHealth() {
 }
 
 /** Synteza Twoim głosem. Zwraca { blob, ms } albo rzuca błąd (aplikacja wtedy wraca do głosu systemu). */
-export async function synthMyVoice(text, lang, { signal, style = null, speed = null } = {}) {
+export async function synthMyVoice(text, lang, { signal, style = null, speed = null, idempotencyKey = null } = {}) {
   const vs = voiceServer();
   if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
   const t0 = performance.now();
@@ -73,7 +73,7 @@ export async function synthMyVoice(text, lang, { signal, style = null, speed = n
   const bh = await import('./behavior.js'); const prof = bh.liveSettings().voice; const fix = bh.voiceCorrection();
   const sp = speed ?? hub().voiceSpeed ?? (prof ? Math.round(prof.speed * (fix || 1) * 100) / 100 : fix || null);
   const json = { text, language: lang, style: style || hub().voiceStyle || prof?.style || 'naturalny', ...(sp ? { speed: Math.max(0.7, Math.min(1.4, sp)) } : {}) };
-  const H0 = await hdrs(vs); const call = () => request(`${vs.url}/tts`, { method: 'POST', headers: H0, json, raw: true, timeoutMs: 600000 });
+  const H0 = { ...(await hdrs(vs)), ...(idempotencyKey ? { 'idempotency-key': String(idempotencyKey).slice(0, 100) } : {}) }; const call = () => request(`${vs.url}/tts`, { method: 'POST', headers: H0, json, raw: true, timeoutMs: 600000 });
   try {
     try { r = await call(); }
     catch (e) { // serwer zajęty (kolejka pełna) albo chwilowo bez sieci → jedno ponowienie po wskazanym czasie
@@ -95,6 +95,16 @@ async function finishSynth(r, text, lang, t0, vs) {
   await store.put('costs', { provider: vs.cloud ? 'alter-voice-cloud' : 'alter-voice', model: vh?.engine || 'alter-voice', input: text.length, output: 0, usd, purpose: 'tts', lang, ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
   (await import('./latency.js')).recordClone(lang, { ok: quality.seconds > 0.3 && quality.rms > 0.003, ms: Math.round(performance.now() - t0), seconds: quality.seconds }).catch(() => {});
   return { blob, latencyMs: Math.round(performance.now() - t0), quality };
+}
+
+/** rc.6: WAV → AAC (serwer głosu, ffmpeg) — gdy telefon nie ma kodera AAC; film MP4 = H.264 + AAC, odtwarzany wszędzie. */
+export async function encodeAac(blob) {
+  const vs = voiceServer(); if (!vs) throw new Error('Serwer głosu nie jest skonfigurowany.');
+  const u8 = new Uint8Array(await blob.arrayBuffer()); let bin = '';
+  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  const { request } = await import('./net.js');
+  const r = await request(`${vs.url}/encode/aac`, { method: 'POST', headers: await hdrs(vs), json: { wav_b64: btoa(bin) }, raw: true, timeoutMs: 180000 });
+  return r.data;
 }
 
 // ---------- ORDER 002: panel głosu — stan serwera, diagnostyka, języki przetestowane, usuwanie próbek ----------

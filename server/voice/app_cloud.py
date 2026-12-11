@@ -140,6 +140,7 @@ def purge(reason: str) -> int:
         try: os.unlink(f)
         except (FileNotFoundError, IsADirectoryError): pass
     base.state.update(latents=None, samples=0, seconds=0.0, missing=[])
+    with base._ilock: base.IDEM.clear()   # gotowe nagrania z pamięci podręcznej też znikają
     m = base.state.get("model")
     if m is not None and hasattr(m, "ref"): m.ref = None
     if m is not None and hasattr(m, "m"): m.m.conds = None   # wzorzec głosu (Chatterbox) również z pamięci

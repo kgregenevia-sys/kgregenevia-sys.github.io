@@ -78,14 +78,72 @@ export async function makeScript(id) {
   await store.put('mail', { ...mail.message(id), script: r.text, video_id: null, voice_media: null }); await step(id, 'script', { model: r.model, words: r.text.split(/\s+/).length });
   return r.text;
 }
-/** 8: Twój głos w języku odbiorcy (serwer głosu na Twoim komputerze). */
+// ---------- rc.6: fragmenty wypowiedzi — odsłuch, poprawka i ponowne wygenerowanie JEDNEGO fragmentu ----------
+const hashText = (t) => { let h = 2166136261; for (const ch of String(t)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+const ABBR = /(?:^|\s)(?:mln|mld|tys|np|itd|itp|tzn|tj|ok|ul|al|nr|godz|min|św|dr|mgr|inż|prof|mio|mrd|tsd|ca|bzw|usw|vgl|z\.b|u\.a|inc|ltd|co|corp|mr|mrs|ms|st|vs|etc|approx|no|jr|sr)\.$/i;
+export function splitScript(text) {
+  const raw = (String(text || '').match(/[^.!?…]+(?:[.!?…]+|$)/g) || []).map((x) => x.trim()).filter(Boolean); const out = [];
+  for (const p of raw) { const prev = out.at(-1); if (prev && (ABBR.test(prev) || /^[a-ząćęłńóśźżäöüß0-9]/.test(p))) out[out.length - 1] = `${prev} ${p}`; else out.push(p); }
+  return out;
+}
+/** Fragmenty bieżącej wypowiedzi; nagrania fragmentów, których tekst się nie zmienił, są zachowane. */
+export function segments(id) {
+  const d = mail.message(id); const parts = splitScript(d.script); const old = d.segments || [];
+  return parts.map((text, i) => { const h = hashText(`${d.lang}|${text}`); const o = old.find((x) => x.hash === h); return o ? { ...o, i } : { i, text, hash: h, media_id: null, seconds: null }; });
+}
+async function saveSegments(id, segs) { await store.put('mail', { ...mail.message(id), segments: segs }); return segs; }
+/** Zmiana tekstu jednego fragmentu — pozostałe nagrania zostają, film trzeba tylko złożyć ponownie. */
+export async function updateSegment(id, i, text) {
+  const segs = segments(id); if (!segs[i]) throw new Error('Nie ma takiego fragmentu.');
+  segs[i] = { ...segs[i], text: String(text).trim(), hash: hashText(`${mail.message(id).lang}|${String(text).trim()}`), media_id: null, seconds: null };
+  await store.put('mail', { ...mail.message(id), script: segs.map((x) => x.text).join(' '), segments: segs, voice_media: null, video_id: null });
+  return segs[i];
+}
+/** Nagranie jednego fragmentu (Twój głos). force = wygeneruj ponownie, nawet jeśli jest gotowe. */
+export async function renderSegment(id, i, { force = false } = {}) {
+  const hub = await import('./apihub.js'); const d = mail.message(id); const segs = segments(id); const sg = segs[i];
+  if (!sg) throw new Error('Nie ma takiego fragmentu.');
+  if (sg.media_id && !force && store.get('media', sg.media_id)) return sg;
+  const holes = mail.placeholders(sg.text);
+  if (holes.length) throw Object.assign(new Error(`Fragment zawiera miejsce do uzupełnienia (${holes[0]}).`), { code: 'PLACEHOLDER' });
+  const r = await hub.synthMyVoice(sg.text, d.lang || 'en', { idempotencyKey: force ? `${sg.hash}:${Date.now()}` : sg.hash });
+  const buf = await r.blob.arrayBuffer();
+  const media = await store.putMedia({ kind: 'mail-voice-part', name: `fragment-${i + 1}.wav`, mime: 'audio/wav', size: buf.byteLength }, buf);
+  segs[i] = { ...sg, media_id: media.id, seconds: r.quality?.seconds || null, at: new Date().toISOString() };
+  await store.put('mail', { ...mail.message(id), segments: segs, voice_media: null, video_id: null });
+  return segs[i];
+}
+/** Sklejenie nagrań fragmentów (PCM 16-bit, ta sama częstotliwość) z krótką pauzą — bez ponownej syntezy. */
+export function concatWav(buffers, pauseMs = 140) {
+  const parse = (ab) => { const u = ab instanceof Uint8Array ? ab : new Uint8Array(ab); const v = new DataView(u.buffer, u.byteOffset, u.byteLength); let p = 12, fmt = null, data = null;
+    while (p + 8 <= v.byteLength) { const id = String.fromCharCode(v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2), v.getUint8(p + 3)); const len = v.getUint32(p + 4, true);
+      if (id === 'fmt ') fmt = { ch: v.getUint16(p + 10, true), sr: v.getUint32(p + 12, true), bits: v.getUint16(p + 22, true) };
+      if (id === 'data') { data = u.subarray(p + 8, p + 8 + Math.min(len, v.byteLength - p - 8)); break; }
+      p += 8 + len + (len % 2); }
+    if (!fmt || !data || fmt.bits !== 16) throw new Error('Nieobsługiwany format nagrania fragmentu (oczekiwany WAV PCM 16-bit).'); return { ...fmt, data }; };
+  const parts = buffers.map(parse); const { sr, ch } = parts[0];
+  if (parts.some((x) => x.sr !== sr || x.ch !== ch)) throw new Error('Fragmenty mają różne parametry dźwięku.');
+  const gap = Math.round((sr * pauseMs) / 1000) * 2 * ch; const total = parts.reduce((a, x) => a + x.data.length, 0) + gap * (parts.length - 1);
+  const out = new Uint8Array(44 + total); const w = new DataView(out.buffer); const str = (o, t) => [...t].forEach((c, k) => w.setUint8(o + k, c.charCodeAt(0)));
+  str(0, 'RIFF'); w.setUint32(4, 36 + total, true); str(8, 'WAVE'); str(12, 'fmt '); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, ch, true);
+  w.setUint32(24, sr, true); w.setUint32(28, sr * 2 * ch, true); w.setUint16(32, 2 * ch, true); w.setUint16(34, 16, true); str(36, 'data'); w.setUint32(40, total, true);
+  let o = 44; parts.forEach((x, k) => { out.set(x.data, o); o += x.data.length + (k < parts.length - 1 ? gap : 0); });
+  return out.buffer;
+}
+
+/** 8: Twój głos w języku odbiorcy — składany z fragmentów; liczone są tylko fragmenty nowe lub zmienione. */
 export async function renderVoice(id) {
-  const hub = await import('./apihub.js'); const d = mail.message(id);
+  const d = mail.message(id);
   if (!d.script) await makeScript(id);
   const s = mail.message(id).script;
   const holes = mail.placeholders(s);
   if (holes.length) throw Object.assign(new Error(`Wypowiedź zawiera miejsca do uzupełnienia (${holes.slice(0, 2).join('; ')}) — uzupełnij treść, zanim nagram Twój głos.`), { code: 'PLACEHOLDER' });
-  const t0 = performance.now(); const r = await hub.synthMyVoice(s, d.lang || 'en');
+  const t0 = performance.now(); await saveSegments(id, segments(id));
+  let fresh = 0; const segs = segments(id);
+  for (let i = 0; i < segs.length; i++) { if (!segs[i].media_id || !store.get('media', segs[i].media_id)) { await renderSegment(id, i); fresh++; } }
+  const done = segments(id); const bufs = []; for (const sg of done) bufs.push(await store.readMedia(sg.media_id));
+  const merged = concatWav(bufs);
+  const r = { blob: new Blob([merged], { type: 'audio/wav' }), quality: { seconds: done.reduce((a, x) => a + (x.seconds || 0), 0) + 0.14 * (done.length - 1), fragments: done.length, fresh } };
   const buf = await r.blob.arrayBuffer();
   const media = await store.putMedia({ kind: 'mail-voice', name: 'glos.wav', mime: 'audio/wav', size: buf.byteLength }, buf);
   await store.put('mail', { ...mail.message(id), voice_media: media.id, voice_seconds: r.quality?.seconds || null });
@@ -100,7 +158,8 @@ export async function renderVideo(id, { avatar, format = 'poziom', background = 
   const audio = new Blob([await store.readMedia(v.voice_media)], { type: 'audio/wav' });
   let thumb = null;
   const t0 = performance.now();
-  const r = await video.record({ text: v.script, lang: v.lang, audioBlob: audio, avatar, background, format, framing, captions: true, ownerName, bitrate: 1_200_000,
+  const apihub = await import('./apihub.js'); const aacEncode = apihub.voiceServer() ? (b) => apihub.encodeAac(b) : null;
+  const r = await video.record({ text: v.script, lang: v.lang, audioBlob: audio, avatar, background, format, framing, captions: true, ownerName, bitrate: 1_200_000, aacEncode,
     onFrame: (n, ms, canvas) => { if (!thumb && ms > 1200 && canvas) thumb = playThumb(canvas, texts(v.lang).watch); } });
   const meta = { text: v.script, lang: v.lang, format, background, framing, mime: r.mime || r.blob.type, duration_ms: r.durationMs, source: 'korespondencja', mail_id: id };
   const saved = await video.saveVideo(meta, r.blob);
