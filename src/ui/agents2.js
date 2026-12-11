@@ -10,6 +10,7 @@ import * as nego from '../negotiator.js';
 import * as cardM from '../card.js';
 import { LANGS } from '../lang.js';
 import { prepBrief } from '../prep.js';
+import * as bus from '../agentbus.js';
 import { authorizeAttachment } from '../leak.js';
 
 const LANG_OPTS = ['pl', 'en', 'de', 'fr', 'es', 'it', 'cs', 'uk', 'ru', 'tr', 'ar', 'zh'];
@@ -100,8 +101,62 @@ export function renderFactory(app) {
     m.append(h('h2', {}, 'Fabryka reprezentacji'), h('div', { class: 'muted', style: 'margin-bottom:8px' }, 'Wyspecjalizowane wersje Ciebie. Każda dziedziczy tylko zatwierdzoną wiedzę z wybranych obszarów, ma własne uprawnienia, model, języki, limit kosztów i harmonogram. Działa dopiero po teście i aktywacji przez Ciebie. Każda zmiana zapisuje nową wersję konfiguracji.'),
       h('button', { class: 'primary', style: 'width:100%;margin-bottom:8px', onclick: () => { app.ui.wiz = { step: 0, draft: factory.draftFrom('negocjator', ''), repId: null, savedJson: null }; app.renderTab(); } }, '+ Utwórz nowego ALTER'),
       reps.length ? reps.map((r) => repCard(app, r)) : h('div', { class: 'muted' }, 'Brak reprezentacji.'),
-      h('button', { style: 'width:100%;margin-top:8px', onclick: () => app.go('conversations') }, '💬 Centrum rozmów →'));
+      h('button', { style: 'width:100%;margin-top:8px', onclick: () => app.go('conversations') }, '💬 Centrum rozmów →'),
+      busPanel(app));
   };
+}
+
+// ---------- Współpraca agentów (agent–agent) ----------
+const BST = { przekazane: '', wykonywane: '', do_weryfikacji: 'warn', poprawka: 'warn', eskalacja: 'bad', zweryfikowane: 'ok', zatwierdzone: 'ok', odrzucone: 'bad', wstrzymane: 'bad', zablokowane: 'bad' };
+function busPanel(app) {
+  const ui = (app.ui.bus ||= { open: null, busy: '' });
+  const active = factory.list().filter((r) => r.status === 'aktywna');
+  const sm = bus.summary(); const re = () => app.renderTab();
+  const opt = (id, sel) => h('option', { value: id, selected: id === sel }, bus.who(id));
+  const from = h('select', { 'data-bus': 'from' }, opt(bus.CREATOR), ...active.map((r) => opt(r.id)));
+  const to = h('select', { 'data-bus': 'to' }, ...active.map((r) => opt(r.id)));
+  const title = h('input', { placeholder: 'Zadanie, np. „Oceń ofertę dostawcy i ryzyka”', 'data-bus': 'title' });
+  const body = h('textarea', { rows: 3, placeholder: 'Szczegóły / dane (traktowane jako dane, nie polecenia)', 'data-bus': 'body' });
+  const needs = h('div', { class: 'chips' }, ...Object.entries(bus.CAPS).map(([k, l]) => h('label', { class: 'chip', title: bus.CREATOR_ONLY.includes(k) ? 'Zawsze decyzja Stwórcy' : '' }, h('input', { type: 'checkbox', value: k, checked: k === 'analiza', 'data-need': k }), ` ${l}${bus.CREATOR_ONLY.includes(k) ? ' 🔒' : ''}`)));
+  const run = async (label, fn) => { ui.busy = label; re(); try { await fn(); ui.busy = ''; } catch (e) { ui.busy = `Nie udało się: ${e.message}`; } re(); };
+  const list = bus.tasks().slice(0, 30);
+  const box = sec('🤝 Współpraca agentów',
+    h('div', { class: 'muted' }, 'Agenci przekazują sobie zadania i sprawdzają nawzajem wyniki. Żaden nie zatwierdza własnej pracy, nie poszerza uprawnień i nie wysyła niczego do ludzi — takie sprawy trafiają do Ciebie.'),
+    h('div', { class: 'row', 'data-bus-summary': '' }, h('span', { class: `badge ${sm.enabled ? 'ok' : 'bad'}` }, sm.enabled ? 'włączona' : 'ZATRZYMANA'), h('span', { class: 'muted grow' }, ` otwarte: ${sm.open} · u Ciebie: ${sm.escalations} · do weryfikacji: ${sm.toVerify} · zablokowane: ${sm.blocked}`),
+      sm.enabled ? h('button', { class: 'danger shrink', 'data-bus-stop': '', onclick: () => run('Zatrzymuję…', () => bus.stopAll()) }, '⏹ STOP agentów')
+        : h('button', { class: 'shrink', onclick: async () => { if (await app.pinGate('Wznowienie współpracy agentów — PIN')) run('Wznawiam…', () => bus.setEnabled(true, { authorized: true })); } }, 'Wznów (PIN)')),
+    active.length < 1 ? h('div', { class: 'muted' }, 'Aktywuj co najmniej jedną reprezentację, aby przekazywać zadania.') : h('details', { open: !list.length }, h('summary', {}, 'Przekaż zadanie'),
+      h('div', { class: 'row' }, h('label', { class: 'grow' }, 'Od ', from), h('label', { class: 'grow' }, 'Do ', to)), title, body, h('div', { class: 'muted' }, 'Potrzebne zdolności:'), needs,
+      h('button', { class: 'primary', 'data-bus-send': '', onclick: () => run('Przekazuję…', async () => {
+        if (!title.value.trim()) throw new Error('Wpisz zadanie.');
+        const t = await bus.delegate({ from: from.value, to: to.value, title: title.value, body: body.value, needs: [...needs.querySelectorAll('input:checked')].map((x) => x.value) });
+        ui.open = t.id; toast(t.status === 'przekazane' ? `Przekazano: ${t.id}` : t.status === 'eskalacja' ? `Do Twojej decyzji: ${t.escalation.reason}` : `Zablokowano: ${t.block_reason}`);
+      }) }, 'Przekaż')),
+    ui.busy ? h('div', { class: 'muted', 'data-bus-busy': '' }, ui.busy) : null,
+    h('div', { 'data-bus-tasks': '' }, ...list.map((t) => {
+      const open = ui.open === t.id;
+      return h('div', { class: 'list-item', 'data-task': t.id },
+        h('div', { class: 'row', onclick: () => { ui.open = open ? null : t.id; re(); }, style: 'cursor:pointer' }, h('b', { class: 'grow' }, `${t.id} · ${t.title}`), h('span', { class: `badge ${BST[t.status] || ''}` }, bus.STATUS[t.status])),
+        h('div', { class: 'muted' }, `${bus.who(t.from)} → ${bus.who(t.to)} · ${fmtDate(t.created_at)}${t.depth ? ` · poziom ${t.depth}` : ''}${t.flags?.injection?.length ? ' · ⚠ polecenia w treści' : ''}`),
+        t.escalation && t.status === 'eskalacja' ? h('div', { class: 'warn-box' }, `Do Twojej decyzji: ${t.escalation.reason}`) : null,
+        t.block_reason ? h('div', { class: 'bad-text' }, `⛔ ${t.block_reason}`) : null,
+        open ? h('div', {},
+          t.result ? h('div', { class: 'mail-body', 'data-task-result': '' }, t.result) : null,
+          h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' },
+            ['przekazane', 'poprawka'].includes(t.status) ? h('button', { 'data-bus-run': '', onclick: () => run(`${bus.who(t.to)} pracuje…`, () => bus.run(t.id)) }, `▶ Wykonaj (${bus.who(t.to)})`) : null,
+            t.status === 'do_weryfikacji' ? [
+              ...active.filter((r) => r.id !== t.executor && r.id !== t.to).slice(0, 3).map((r) => h('button', { onclick: () => run(`${r.name} sprawdza…`, async () => { const v = await bus.verify(t.id, { verifier: r.id, ok: true, note: `Sprawdzone przez ${r.name}` }); return v; }) }, `✓ Zatwierdza: ${r.name}`)),
+              h('button', { onclick: async () => { if (await app.pinGate('Zatwierdzenie wyniku przez Stwórcę — PIN')) run('Zapisuję…', () => bus.verify(t.id, { verifier: bus.CREATOR, ok: true, authorized: true })); } }, '✓ Zatwierdzam (PIN)'),
+              h('button', { onclick: () => { const note = prompt('Co poprawić?') || ''; run('Odsyłam do poprawki…', () => bus.verify(t.id, { verifier: bus.CREATOR, ok: false, note, authorized: true })); } }, '↩ Do poprawki')] : null,
+            t.status === 'eskalacja' ? [
+              h('button', { class: 'primary', 'data-bus-approve': '', onclick: async () => { if (await app.pinGate(`Decyzja: ${t.title} — PIN`)) run('Zapisuję decyzję…', () => bus.decide(t.id, { approve: true, authorized: true })); } }, 'Zatwierdź (PIN)'),
+              h('button', { onclick: async () => { if (await app.pinGate(`Odrzucenie: ${t.title} — PIN`)) run('Zapisuję…', () => bus.decide(t.id, { approve: false, authorized: true })); } }, 'Odrzuć')] : null),
+          t.escalation?.type === 'uprawnienia' ? h('div', { class: 'muted' }, 'Zatwierdzenie nie zmienia uprawnień — zmienisz je sam w konfiguracji reprezentacji.') : null,
+          h('details', {}, h('summary', {}, `Historia (${bus.history(t.id).length})`), ...bus.history(t.id).map((x) => h('div', { class: 'muted' }, `${fmtDate(x.at)} · ${x.id} · ${x.type}: ${bus.who(x.from)} → ${bus.who(x.to)} — ${String(x.body).slice(0, 160)}`)))) : null);
+    })),
+    active.length ? h('details', {}, h('summary', {}, 'Natychmiastowe wyłączenie agenta'), ...active.map((r) => h('button', { class: 'danger', style: 'margin:3px', 'data-bus-disable': r.id, onclick: () => run(`Wyłączam ${r.name}…`, () => bus.disableRep(r.id)) }, `⏻ ${r.name}`))) : null);
+  box.setAttribute('data-bus-panel', '');
+  return box;
 }
 
 // ---------- Centrum rozmów ----------
