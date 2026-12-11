@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skaner Stwórcy ALTER</title>
+<meta name="claude:search" content="Prywatny skaner krok po kroku: nagrania twarzy pod różnymi kątami, sylwetki, mimiki, spojrzenia, dłoni, głosu i naturalnej rozmowy. Każdy etap ma instrukcję, podgląd nagrania, ocenę jakości, pasek postępu i powtórkę. Nagrania są szyfrowane hasłem na urządzeniu i zapisywane jako pakiety do aplikacji.">
+<style>
+/* VOICE: spokojny, precyzyjny — studio pomiarowe
+   IDEA: karta sesji zdjęciowej w studiu skanowania 3D: lista ujęć, każde z oceną jakości
+   PICTURE: bieżące ujęcie — duży podgląd nagrania i pierścień jakości
+   COLOUR and TYPE: głęboki morski #0e2a30, panele #f6f4ef, akcent koral #ff6a3d; Manrope
+   LAYOUT: jedna kolumna na telefonie: postęp, bieżący etap, lista etapów */
+:root{color-scheme:light dark;--deep:#0e2a30;--bg:light-dark(#f6f4ef,#0a1d22);--panel:light-dark(#ffffff,#123239);--ink:light-dark(#14262b,#eef3f2);--mute:light-dark(#5c6f73,#9db5b8);--acc:#ff6a3d;--ok:#1f9d6b;--warn:#d9822b;--bad:#d64545;--line:light-dark(#dfe3e0,#24474f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2{line-height:1.08;text-wrap:balance;margin:0}button,input,textarea{font:inherit}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 16px;cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap">
+</head>
+<body>
+<style>
+.top{background:var(--deep);color:#eef3f2;padding:20px max(5vw,16px) 18px}.top h1{font-size:clamp(28px,7vw,42px);font-weight:800}
+.top p{margin:6px 0 0;color:#a9c4c6;max-width:62ch}.bar{height:10px;border-radius:6px;background:#24474f;overflow:hidden;margin-top:14px}
+.bar>i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}.pl{display:flex;justify-content:space-between;font-size:14px;color:#cfe0e1;margin-top:6px}
+.wrap{max-width:760px;margin:0 auto;padding:16px max(4vw,14px) 60px}.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.muted{color:var(--mute);font-size:14px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}input[type=password],input[type=text]{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);padding:0 14px;background:var(--bg);color:var(--ink);font-size:16px}
+.err{color:var(--bad);font-weight:600}.okc{color:var(--ok);font-weight:600}
+</style>
+<header class="top">
+  <h1>Skaner Stwórcy</h1>
+  <p>Dziesięć ujęć: twarz z każdej strony, głowa, sylwetka, mimika, spojrzenie, dłonie, głos i rozmowa. Nagrania zostają zaszyfrowane na tym telefonie.</p>
+  <div class="bar"><i id="pbar"></i></div><div class="pl"><span id="ptxt">Etapy: 0 z 10</span><span id="pmin"></span></div>
+</header>
+<main class="wrap">
+<section class="card" id="lock">
+  <h2 style="font-size:24px">Hasło skanera</h2>
+  <p class="muted" id="lockinfo">Ustal hasło (min. 8 znaków). Szyfruje wszystkie nagrania na urządzeniu i jest potrzebne przy imporcie do ALTER. Nie da się go odzyskać.</p>
+  <input type="password" id="pw" autocomplete="new-password" placeholder="Hasło">
+  <input type="password" id="pw2" autocomplete="new-password" placeholder="Powtórz hasło" style="margin-top:8px">
+  <div class="row" style="margin-top:12px"><button class="main" id="unlockBtn">Rozpocznij</button><span id="lockmsg" class="err"></span></div>
+</section>
+<style>
+.stage h2{font-size:clamp(24px,6vw,32px)}.kick{font-size:14px;color:var(--acc);font-weight:700}
+.steps{margin:10px 0 0;padding-left:20px}.steps li{margin:4px 0}.say{background:var(--bg);border-left:4px solid var(--acc);border-radius:8px;padding:10px 12px;margin-top:10px;white-space:pre-line}
+.shot{margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}video{width:100%;max-height:52vh;border-radius:14px;background:#000}
+.q{display:grid;grid-template-columns:86px minmax(0,1fr);gap:14px;align-items:center}.ring{width:86px;height:86px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:24px;background:conic-gradient(var(--qc,var(--line)) calc(var(--qv,0)*1%),var(--line) 0)}
+.ring>span{width:68px;height:68px;border-radius:50%;background:var(--panel);display:grid;place-items:center}.ql{margin:0;padding-left:18px;font-size:14px}.ql li.b{color:var(--bad)}.ql li.w{color:var(--warn)}.ql li.g{color:var(--ok)}
+.abar{height:6px;border-radius:4px;background:var(--line);overflow:hidden}.abar>i{display:block;height:100%;width:0;background:var(--ok)}
+.hidden{display:none!important}
+</style>
+<section class="card stage hidden" id="stage">
+  <div class="kick" id="skick"></div>
+  <h2 id="stitle"></h2>
+  <p class="muted" id="smeta"></p>
+  <ol class="steps" id="ssteps"></ol>
+  <div class="say hidden" id="ssay"></div>
+  <div class="livebox hidden" id="livebox"><video id="live" muted playsinline autoplay></video><div class="lv"><b id="ltime">0 s</b><span id="lq"></span></div>
+    <div class="row"><button class="main" id="stopBtn">■ Zakończ nagranie</button><button id="flipBtn">↻ Zmień aparat</button><button id="cancelBtn">Anuluj</button></div></div>
+  <style>.livebox{margin-top:14px;display:grid;gap:10px}.livebox video{transform:scaleX(var(--mir,1))}.lv{display:flex;justify-content:space-between;gap:10px;font-size:15px}.lv b{color:var(--acc);font-size:20px}</style>
+  <div class="row" style="margin-top:14px">
+    <label class="row"><button class="main" id="recBtn" type="button">● Nagraj etap</button></label>
+    <input type="file" id="file" accept="video/*" class="hidden">
+    <button id="pickBtn" type="button">Wybierz nagranie z galerii</button>
+  </div>
+  <div class="say" id="galhint" style="margin-top:10px"><b>Otworzyła się galeria zamiast aparatu?</b> To ograniczenie aplikacji Claude. Wtedy: 1) nagraj to ujęcie zwykłą aplikacją <b>Aparat</b> (1080p, wg instrukcji powyżej), 2) wróć tutaj, 3) dotknij „Nagraj etap” i wybierz to nagranie — najnowsze jest na górze. Albo otwórz ten link w przeglądarce <b>Chrome</b> — tam przycisk uruchamia aparat.</div>
+  <p class="muted" style="margin:8px 0 0">Po nagraniu wracasz tutaj — film i ocena jakości pojawią się poniżej.</p>
+  <div class="shot hidden" id="shot">
+    <video id="vid" controls playsinline></video>
+    <div class="abar"><i id="abar"></i></div><div class="muted" id="astat"></div>
+    <div class="q hidden" id="qbox"><div class="ring" id="ring"><span id="qnum">0</span></div><ul class="ql" id="qlist"></ul></div>
+    <div class="row"><button class="main" id="saveBtn" disabled>Zapisz etap (zaszyfrowany)</button><button id="againBtn">↺ Powtórz nagranie</button></div>
+    <div id="smsg" class="muted"></div>
+  </div>
+</section>
+<style>
+.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.list li:first-child{border-top:0}.dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:800}
+.dot.done{background:var(--ok);border-color:var(--ok);color:#fff}.dot.cur{border-color:var(--acc)}.list b{font-weight:600}.list .sm{font-size:13px;color:var(--mute)}
+.list button{min-height:40px;padding:0 12px;font-size:14px}
+</style>
+<section class="card hidden" id="all">
+  <h2 style="font-size:22px">Wszystkie etapy</h2>
+  <p class="muted">Możesz przerwać w każdej chwili. Po ponownym otwarciu podaj hasło — zapisane etapy zostają.</p>
+  <ul class="list" id="list"></ul>
+</section>
+<section class="card hidden" id="exp">
+  <h2 style="font-size:22px">Pakiety do ALTER</h2>
+  <p class="muted">Każdy zapisany etap to osobny zaszyfrowany pakiet (.zip). Zapisz je na telefonie i zaimportuj w ALTER: ☰ → Skanery i profil → Importuj pakiet skanu. Bez hasła pakietu nie da się odczytać.</p>
+  <div class="row"><button id="expAll">Zapisz wszystkie pakiety</button><button id="lockBtn">Zablokuj skaner</button></div>
+  <div id="emsg" class="muted" style="margin-top:8px"></div>
+  <details style="margin-top:10px"><summary class="muted">Usuń nagrania z tego telefonu</summary>
+    <p class="muted">Usuwa zaszyfrowane nagrania z pamięci przeglądarki. Zapisane pakiety (.zip) zostają.</p><button id="wipeBtn" style="border-color:var(--bad);color:var(--bad)">Usuń wszystko ze skanera</button><span id="wmsg" class="muted"></span></details>
+</section>
+</main>
+<script>
+{
+const STAGES = [
+  { id: 'twarz-przod', t: 'Twarz na wprost', cam: 'user', sec: 12, motion: 'low', steps: ['Usiądź przodem do okna lub lampy — światło pada na twarz, nie zza pleców.', 'Trzymaj telefon na wysokości oczu, ok. 40 cm od twarzy.', 'Patrz w obiektyw, twarz spokojna, 12 sekund bez ruchu.'] },
+  { id: 'twarz-katy', t: 'Twarz pod różnymi kątami (materiał 3D)', cam: 'user', sec: 25, motion: 'mid', steps: ['Telefon nieruchomo na wysokości oczu.', 'Bardzo powoli obróć głowę: w lewo do profilu, z powrotem, w prawo do profilu, z powrotem.', 'Potem powoli w górę i w dół. Oczy mogą podążać za ruchem. Całość ok. 25 s.'] },
+  { id: 'glowa-360', t: 'Głowa dookoła', cam: 'environment', sec: 30, motion: 'high', steps: ['Najlepiej: druga osoba obchodzi Cię powoli dookoła z telefonem (tylny aparat) na wysokości głowy.', 'Sam: oprzyj telefon stabilnie i obróć się powoli na krześle obrotowym o pełne 360°.', 'Odległość ok. 70 cm, głowa i ramiona w kadrze, ok. 30 s.'] },
+  { id: 'sylwetka', t: 'Sylwetka', cam: 'environment', sec: 25, motion: 'mid', steps: ['Oprzyj telefon pionowo ok. 2,5 m od siebie, cała postać w kadrze.', 'Stań przodem 5 s, bokiem 5 s, tyłem 5 s, drugim bokiem 5 s, znów przodem.', 'Ręce lekko odsunięte od tułowia.'] },
+  { id: 'mimika', t: 'Mimika, uśmiech, usta i brwi', cam: 'user', sec: 25, motion: 'low', steps: ['Twarz w kadrze jak przy pierwszym etapie.', 'Po 2 sekundy: twarz neutralna, lekki uśmiech, szeroki uśmiech, brwi w górę, zmarszczone brwi.', 'Powiedz wyraźnie: A, E, I, O, U, potem „mama, papa, fafa, wawa”.'] },
+  { id: 'spojrzenie', t: 'Spojrzenie, mruganie, ruchy głowy', cam: 'user', sec: 25, motion: 'mid', steps: ['Głowa nieruchomo — przesuń wzrok: w lewo, w prawo, w górę, w dół, z powrotem w obiektyw.', 'Mrugnij naturalnie kilka razy, potem raz powoli.', 'Pokiwaj głową „tak”, pokręć „nie”, przechyl głowę na boki.'] },
+  { id: 'dlonie', t: 'Dłonie i gestykulacja', cam: 'environment', sec: 30, motion: 'mid', steps: ['Oprzyj telefon ok. 1,5 m od siebie, kadr od pasa w górę, obie dłonie widoczne.', 'Pokaż obie dłonie wewnętrzną i zewnętrzną stroną, rozłóż palce.', 'Opowiedz krótko o swoim dniu i gestykuluj tak jak zwykle w rozmowie.'] },
+  { id: 'glos-czytanie', t: 'Głos — czytanie', cam: 'user', sec: 50, motion: 'low', voice: true, say: 'Dzień dobry, nazywam się Michał Gajda. Prowadzę firmę MATANGEL, która łączy producentów i kupujących na rynkach całej Europy. Każdego dnia rozmawiam z partnerami z Niemiec, Hiszpanii i Bliskiego Wschodu. Najważniejsze są dla mnie konkret, uczciwa cena i dotrzymany termin. Jeśli coś obiecuję, to dowożę. Zadzwonię do Pana w piątek przed południem i potwierdzę szczegóły dostawy.', steps: ['Ciche pomieszczenie, telefon ok. 30 cm od ust.', 'Przeczytaj tekst poniżej swoim zwykłym tempem i tonem.'] },
+  { id: 'glos-emocje', t: 'Głos — emocje, tempo, intonacja', cam: 'user', sec: 45, motion: 'low', voice: true, say: '1. Spokojnie: „Rozumiem, przeanalizujmy to na spokojnie.”\n2. Z entuzjazmem: „Świetnie, to jest dokładnie to, czego szukaliśmy!”\n3. Stanowczo: „Ta cena jest ostateczna. Niżej nie zejdziemy.”\n4. Pytająco: „Czy termin dostawy w marcu jest dla Was realny?”\n5. Szybko, potem bardzo wolno: „Dostawa w ciągu czternastu dni od zamówienia.”', steps: ['Powiedz każde zdanie tak, jak naprawdę mówisz w takiej sytuacji.', 'Między zdaniami krótka pauza.'] },
+  { id: 'rozmowa', t: 'Naturalna rozmowa', cam: 'user', sec: 150, motion: 'low', voice: true, say: 'Odpowiedz swobodnie, po kolei:\n• Czym się zajmujesz i co Cię w tym kręci?\n• Jak prowadzisz negocjacje, gdy druga strona naciska na cenę?\n• Opowiedz o transakcji, z której jesteś dumny.\n• Czego nie znosisz u kontrahentów?\n• Co powiedziałbyś nowemu partnerowi na pierwszym spotkaniu?', steps: ['Mów do aparatu jak do rozmówcy, 2–4 minuty.', 'Nie czytaj — rozmawiaj naturalnie, z gestami i mimiką.'] },
+];
+const $ = (id) => document.getElementById(id); const enc = new TextEncoder(); const dec = new TextDecoder();
+let key = null, salt = null, cur = 0, pending = null, meta = {}, busy = false;
+// ---- przechowywanie: IndexedDB (zaszyfrowane), z łagodnym brakiem ----
+let dbp = null;
+const idb = () => dbp || (dbp = new Promise((res, rej) => { try { const r = indexedDB.open('alter-skaner', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('rec'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+const tx = async (st, mode, fn) => { const d = await idb(); return new Promise((res, rej) => { const t = d.transaction(st, mode); const q = fn(t.objectStore(st)); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }); };
+const kvGet = (k) => tx('kv', 'readonly', (s) => s.get(k)).catch(() => null); const kvSet = (k, v) => tx('kv', 'readwrite', (s) => s.put(v, k)).catch(() => null);
+// ---- szyfrowanie: PBKDF2-SHA256 (310 000) → AES-GCM 256 ----
+async function derive(pw, s) { const b = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: s, iterations: 310000, hash: 'SHA-256' }, b, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); }
+async function seal(bytes) { const iv = crypto.getRandomValues(new Uint8Array(12)); const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes)); const o = new Uint8Array(12 + c.length); o.set(iv); o.set(c, 12); return o; }
+async function open(bytes) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12) }, key, bytes.subarray(12))); }
+const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function unlock() {
+  const pw = $('pw').value; const st = await kvGet('kdf'); $('lockmsg').textContent = '';
+  if (pw.length < 8) return ($('lockmsg').textContent = 'Hasło musi mieć min. 8 znaków.');
+  if (!st && pw !== $('pw2').value) return ($('lockmsg').textContent = 'Hasła się różnią.');
+  $('unlockBtn').disabled = true; $('lockmsg').textContent = 'Chwila…';
+  try {
+    salt = st ? unb64(st.salt) : crypto.getRandomValues(new Uint8Array(16)); key = await derive(pw, salt);
+    if (st) { try { await open(unb64(st.check)); } catch { key = null; $('unlockBtn').disabled = false; return ($('lockmsg').textContent = 'Nieprawidłowe hasło.'); } }
+    else await kvSet('kdf', { salt: b64(salt), check: b64(await seal(enc.encode('ALTER-OK'))), created: new Date().toISOString() });
+    const m = await kvGet('meta'); meta = m ? JSON.parse(dec.decode(await open(unb64(m)))) : {}; pwMem = pw;
+    $('lock').classList.add('hidden'); $('lockmsg').textContent = ''; $('unlockBtn').disabled = false;
+    cur = STAGES.findIndex((s) => !meta[s.id]); if (cur < 0) cur = 0; show();
+  } catch (e) { $('unlockBtn').disabled = false; $('lockmsg').textContent = 'Pamięć przeglądarki niedostępna — nagrania będą tylko w tej sesji. Zapisuj pakiet po każdym etapie.'; salt = salt || crypto.getRandomValues(new Uint8Array(16)); key = key || await derive(pw, salt); $('lock').classList.add('hidden'); show(); }
+}
+const saveMeta = async () => kvSet('meta', b64(await seal(enc.encode(JSON.stringify(meta)))));
+// ---- widok ----
+function show() {
+  const s = STAGES[cur]; $('stage').classList.remove('hidden'); $('all').classList.remove('hidden'); $('exp').classList.remove('hidden');
+  $('skick').textContent = `Etap ${cur + 1} z ${STAGES.length} · ${s.cam === 'user' ? 'przedni aparat' : 'tylny aparat'} · ok. ${s.sec >= 60 ? `${Math.round(s.sec / 60)} min` : `${s.sec} s`}`;
+  $('stitle').textContent = s.t; $('smeta').textContent = meta[s.id] ? `Zapisany ${new Date(meta[s.id].at).toLocaleString('pl-PL')} · jakość ${meta[s.id].score}/100 — możesz nagrać ponownie.` : 'Nienagrany.';
+  $('ssteps').innerHTML = s.steps.map((x) => `<li>${esc(x)}</li>`).join('');
+  $('ssay').classList.toggle('hidden', !s.say); $('ssay').textContent = s.say || '';
+  $('file').setAttribute('capture', s.cam); $('shot').classList.toggle('hidden', !pending); list(); prog();
+}
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function list() {
+  $('list').innerHTML = STAGES.map((s, i) => { const m = meta[s.id]; return `<li><span class="dot ${m ? 'done' : i === cur ? 'cur' : ''}">${m ? '✓' : i + 1}</span><span><b>${esc(s.t)}</b><br><span class="sm">${m ? `jakość ${m.score}/100 · ${m.dur.toFixed(0)} s · ${m.w}×${m.h}` : 'nienagrany'}</span></span><button data-go="${i}">${i === cur ? 'Bieżący' : m ? 'Powtórz' : 'Przejdź'}</button></li>`; }).join('');
+}
+function prog() { const n = STAGES.filter((s) => meta[s.id]).length; $('pbar').style.width = `${(n / STAGES.length) * 100}%`; $('ptxt').textContent = `Etapy: ${n} z ${STAGES.length}`; const mb = Object.values(meta).reduce((a, m) => a + (m.size || 0), 0) / 1e6; $('pmin').textContent = n ? `${mb.toFixed(0)} MB zaszyfrowanych` : ''; }
+// ---- analiza jakości (na urządzeniu) ----
+function seek(v, t) { return new Promise((res) => { const f = () => { v.removeEventListener('seeked', f); res(); }; v.addEventListener('seeked', f); v.currentTime = t; }); }
+async function analyse(file, s) {
+  const v = $('vid'); v.src = URL.createObjectURL(file); await new Promise((res, rej) => { v.onloadedmetadata = res; v.onerror = () => rej(new Error('Nie można odczytać filmu')); });
+  const dur = v.duration, W = v.videoWidth, H = v.videoHeight; const cw = 96, ch = Math.max(1, Math.round((96 * H) / W)); const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true });
+  const N = Math.max(6, Math.min(16, Math.round(dur))); let br = 0, sh = 0, mo = 0, prev = null;
+  for (let k = 0; k < N; k++) {
+    await seek(v, Math.min(dur - 0.05, (dur * (k + 0.5)) / N)); g.drawImage(v, 0, 0, cw, ch); const d = g.getImageData(0, 0, cw, ch).data; const y = new Float32Array(cw * ch);
+    for (let i = 0; i < y.length; i++) y[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+    let m = 0, lap = 0, n = 0; for (const q of y) m += q; m /= y.length;
+    for (let yy = 1; yy < ch - 1; yy++) for (let x = 1; x < cw - 1; x++) { const i = yy * cw + x; const l = 4 * y[i] - y[i - 1] - y[i + 1] - y[i - cw] - y[i + cw]; lap += l * l; n++; }
+    br += m; sh += lap / n; if (prev) { let df = 0; for (let i = 0; i < y.length; i++) df += Math.abs(y[i] - prev[i]); mo += df / y.length; } prev = y;
+    $('abar').style.width = `${Math.round(((k + 1) / N) * 70)}%`; $('astat').textContent = `Analiza obrazu… ${k + 1}/${N}`;
+  }
+  br /= N; sh /= N; mo /= N - 1; let au = null;
+  try {
+    if (file.size > 120e6) throw new Error('duży plik');   // duże nagranie: dźwięk oceni ALTER po imporcie (oszczędność pamięci telefonu)
+    $('astat').textContent = 'Analiza dźwięku…'; const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 16000, 16000);
+    const buf = await ac.decodeAudioData((await file.arrayBuffer()).slice(0)); const x = buf.getChannelData(0); const fr = Math.round(buf.sampleRate * 0.03); const en = [];
+    let pk = 0, clip = 0; for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > pk) pk = a; if (a > 0.985) clip++; }
+    for (let i = 0; i + fr <= x.length; i += fr) { let e = 0; for (let j = i; j < i + fr; j++) e += x[j] * x[j]; en.push(Math.sqrt(e / fr)); }
+    const srt = [...en].sort((a, b) => a - b); const noise = srt[Math.floor(srt.length * 0.1)] || 1e-6, speech = srt[Math.floor(srt.length * 0.9)] || 1e-6; const db = (q) => 20 * Math.log10(Math.max(q, 1e-6));
+    au = { level: db(speech), noise: db(noise), snr: db(speech) - db(noise), clip: clip / x.length, active: en.filter((e) => e > noise * 3).length / Math.max(1, en.length) };
+  } catch { au = null; }
+  $('abar').style.width = '100%'; $('astat').textContent = 'Analiza zakończona.';
+  return score({ dur, W, H, br, sh, mo, au }, s);
+}
+function score(r, s) {
+  const it = []; let p = 100; const add = (cls, txt, pen) => { it.push([cls, txt]); p -= pen; };
+  const short = Math.min(r.W, r.H);
+  r.dur < s.sec * 0.7 ? add('b', `Za krótko: ${r.dur.toFixed(0)} s (potrzeba ok. ${s.sec} s).`, 30) : add('g', `Długość ${r.dur.toFixed(0)} s.`, 0);
+  short < 480 ? add('b', `Niska rozdzielczość ${r.W}×${r.H} — ustaw w aparacie min. 1080p.`, 25) : short < 720 ? add('w', `Rozdzielczość ${r.W}×${r.H} — lepiej 1080p.`, 10) : add('g', `Rozdzielczość ${r.W}×${r.H}.`, 0);
+  r.br < 60 ? add('b', 'Za ciemno — więcej światła na twarz.', 25) : r.br > 205 ? add('w', 'Prześwietlone — odsuń się od mocnego światła.', 12) : add('g', 'Oświetlenie dobre.', 0);
+  r.sh < 25 ? add('b', 'Obraz nieostry lub rozmazany — przetrzyj obiektyw, trzymaj telefon stabilnie.', 20) : r.sh < 60 ? add('w', 'Ostrość średnia.', 6) : add('g', 'Obraz ostry.', 0);
+  const want = { low: [0, 9], mid: [2, 22], high: [4, 40] }[s.motion]; r.mo > want[1] ? add('w', 'Dużo ruchu — wykonuj ruchy wolniej, telefon nieruchomo.', 10) : r.mo < want[0] ? add('w', 'Prawie bez ruchu — w tym etapie potrzebny jest obrót / ruch.', 15) : add('g', 'Ruch odpowiedni do etapu.', 0);
+  if (s.voice || s.id === 'mimika' || s.id === 'dlonie') {
+    if (!r.au) add('w', 'Dźwięk nie został oceniony na telefonie (duże nagranie lub brak ścieżki) — oceni go ALTER po imporcie.', s.voice ? 8 : 3);
+    else { const a = r.au; a.level < -42 ? add('b', 'Głos za cichy — mów bliżej telefonu.', 20) : a.clip > 0.003 ? add('w', 'Głos przesterowany — odsuń telefon od ust.', 10) : add('g', `Głośność głosu dobra (${a.level.toFixed(0)} dBFS).`, 0);
+      if (s.voice) a.snr < 15 ? add('w', `Szum w tle (odstęp ${a.snr.toFixed(0)} dB) — znajdź cichsze miejsce.`, 12) : add('g', `Mało szumu (odstęp ${a.snr.toFixed(0)} dB).`, 0);
+      if (s.voice && a.active < 0.35) add('w', 'Mało mowy w nagraniu.', 10); }
+  }
+  return { score: Math.max(0, Math.min(100, Math.round(p))), items: it, ...r };
+}
+function showQ(q) { const c = q.score >= 75 ? 'var(--ok)' : q.score >= 50 ? 'var(--warn)' : 'var(--bad)'; $('ring').style.setProperty('--qv', q.score); $('ring').style.setProperty('--qc', c); $('qnum').textContent = q.score; $('qlist').innerHTML = q.items.map(([cl, t]) => `<li class="${cl}">${esc(t)}</li>`).join(''); $('qbox').classList.remove('hidden'); }
+async function onFile(f) {
+  if (!f || busy) return; busy = true; pending = null; $('shot').classList.remove('hidden'); $('qbox').classList.add('hidden'); $('saveBtn').disabled = true; $('smsg').textContent = ''; $('abar').style.width = '0';
+  try { const q = await analyse(f, STAGES[cur]); pending = { file: f, q }; showQ(q); $('saveBtn').disabled = false; $('smsg').textContent = q.score < 50 ? 'Słaba jakość — zalecam powtórzenie, ale możesz zapisać.' : 'Możesz zapisać etap albo nagrać ponownie.'; }
+  catch (e) { $('astat').textContent = ''; $('smsg').innerHTML = `<span class="err">${esc(e.message)} — nagraj ponownie.</span>`; }
+  busy = false;
+}
+async function saveStage() {
+  if (!pending || busy) return; busy = true; $('saveBtn').disabled = true; const s = STAGES[cur]; const { file, q } = pending;
+  try {
+    // szyfrowanie porcjami po 8 MB (stała pamięć także dla kilkuminutowych nagrań 1080p): [długość u32][IV 12 B][szyfrogram+tag]
+    const CH = 8 * 1024 * 1024; let blob = new Blob([]), crc = 0xffffffff, total = 0;
+    for (let o = 0; o < file.size; o += CH) {
+      const sealed = await seal(new Uint8Array(await file.slice(o, o + CH).arrayBuffer())); const hd = new Uint8Array(4); new DataView(hd.buffer).setUint32(0, sealed.length, true);
+      crc = crcUp(crcUp(crc, hd), sealed); blob = new Blob([blob, hd, sealed]); total += 4 + sealed.length; $('smsg').textContent = `Szyfruję nagranie… ${Math.min(100, Math.round(((o + CH) / file.size) * 100))}%`;
+    }
+    const rec = { blob, crc: (crc ^ 0xffffffff) >>> 0, size: total };
+    const m = { stage: s.id, title: s.t, at: new Date().toISOString(), mime: file.type || 'video/mp4', name: file.name || `${s.id}.mp4`, size: file.size, dur: q.dur, w: q.W, h: q.H, score: q.score, chunk: CH,
+      quality: { brightness: Math.round(q.br), sharpness: Math.round(q.sh), motion: Math.round(q.mo * 10) / 10, audio: q.au ? { level_dbfs: Math.round(q.au.level), snr_db: Math.round(q.au.snr), clipping: q.au.clip, speech_ratio: Math.round(q.au.active * 100) / 100 } : null, notes: q.items.map((x) => x[1]) } };
+    try { await tx('rec', 'readwrite', (st) => st.put(rec, s.id)); } catch { memRec[s.id] = rec; }
+    meta[s.id] = m; await saveMeta(); pending = null; $('smsg').innerHTML = `<span class="okc">✓ Etap zapisany i zaszyfrowany (${(file.size / 1e6).toFixed(1)} MB).</span>`;
+    const nx = STAGES.findIndex((x, i) => i > cur && !meta[x.id]); setTimeout(() => { if (nx >= 0) { cur = nx; $('shot').classList.add('hidden'); } show(); window.scrollTo({ top: 0, behavior: 'smooth' }); }, 900);
+  } catch (e) { $('smsg').innerHTML = `<span class="err">Nie udało się zapisać: ${esc(e.message)}</span>`; $('saveBtn').disabled = false; }
+  busy = false;
+}
+const memRec = {};
+// ---- nagrywanie na żywo (podgląd + bieżąca ocena światła i ostrości); w oknie Claude kamera jest zablokowana → aparat/galeria ----
+const pol = document.permissionsPolicy || document.featurePolicy;
+const liveOK = !!navigator.mediaDevices?.getUserMedia && window.isSecureContext && (!pol?.allowsFeature || pol.allowsFeature('camera'));
+let stream = null, rec = null, chunks = [], t0 = 0, tick = null, facing = 'user';
+function stopStream() { clearInterval(tick); tick = null; if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; $('livebox').classList.add('hidden'); }
+async function startLive() {
+  const s = STAGES[cur]; facing = facing || s.cam; stopStream();
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); }
+  catch (e) { $('smsg').textContent = 'Brak dostępu do kamery — używam aparatu telefonu.'; $('file').setAttribute('capture', s.cam); $('file').click(); return; }
+  const lv = $('live'); lv.srcObject = stream; lv.style.setProperty('--mir', facing === 'user' ? -1 : 1); $('livebox').classList.remove('hidden'); $('shot').classList.add('hidden'); pending = null;
+  const mt = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || '';
+  chunks = []; rec = new MediaRecorder(stream, { ...(mt ? { mimeType: mt } : {}), videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 128_000 });
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { const type = rec.mimeType || mt || 'video/webm'; const f = new File(chunks, `${s.id}.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type }); stopStream(); if (f.size > 1000) onFile(f); };
+  rec.start(1000); t0 = Date.now();
+  const c = document.createElement('canvas'); c.width = 64; c.height = 36; const g = c.getContext('2d', { willReadFrequently: true });
+  tick = setInterval(() => {
+    const sec = Math.round((Date.now() - t0) / 1000); $('ltime').textContent = `${sec} s / ok. ${s.sec} s`;
+    try { g.drawImage(lv, 0, 0, 64, 36); const d = g.getImageData(0, 0, 64, 36).data; let m = 0, l = 0; const y = []; for (let i = 0; i < d.length; i += 4) { const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; y.push(v); m += v; } m /= y.length;
+      for (let i = 65; i < y.length - 65; i++) { const q = 4 * y[i] - y[i - 1] - y[i + 1] - y[i - 64] - y[i + 64]; l += q * q; } l /= y.length;
+      $('lq').textContent = `${m < 60 ? '⚠ za ciemno' : m > 205 ? '⚠ za jasno' : '✓ światło'} · ${l < 40 ? '⚠ nieostro' : '✓ ostrość'} · ${lv.videoWidth}×${lv.videoHeight}`; } catch { /* pierwsza klatka */ }
+    if (sec >= s.sec * 3) $('stopBtn').click();
+  }, 500);
+}
+$('stopBtn').onclick = () => { if (rec && rec.state !== 'inactive') rec.stop(); };
+$('cancelBtn').onclick = () => { if (rec && rec.state !== 'inactive') { rec.onstop = () => stopStream(); rec.stop(); } else stopStream(); };
+$('flipBtn').onclick = () => { if (rec && rec.state !== 'inactive') { rec.onstop = () => { facing = facing === 'user' ? 'environment' : 'user'; startLive(); }; rec.stop(); } };
+// ---- pakiet: ZIP (bez kompresji) = manifest.json + nagranie.enc (AES-GCM) ----
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crcUp = (c, u) => { for (let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return c; };
+const crc32 = (u) => (crcUp(0xffffffff, u) ^ 0xffffffff) >>> 0;
+function zip(files) {
+  const parts = [], cd = []; let off = 0;
+  for (const [name, data, pcrc, psize] of files) { const nb = enc.encode(name); const h = new DataView(new ArrayBuffer(30)); const crc = pcrc ?? crc32(data); const len = psize ?? data.length;
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, 0, 2], [12, 0x21, 2], [14, crc, 4], [18, len, 4], [22, len, 4], [26, nb.length, 2], [28, 0, 2]].forEach(([o, v, z]) => (z === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true)));
+    const c = new DataView(new ArrayBuffer(46)); [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, 0, 2], [14, 0x21, 2], [16, crc, 4], [20, len, 4], [24, len, 4], [28, nb.length, 2], [42, off, 4]].forEach(([o, v, z]) => (z === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true)));
+    parts.push(new Uint8Array(h.buffer), nb, data); cd.push(new Uint8Array(c.buffer), nb); off += 30 + nb.length + len; }
+  const cdl = cd.reduce((a, x) => a + x.length, 0); const e = new DataView(new ArrayBuffer(22)); [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, cdl, 4], [16, off, 4]].forEach(([o, v, z]) => (z === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true)));
+  return new Blob([...parts, ...cd, new Uint8Array(e.buffer)], { type: 'application/zip' });
+}
+async function stagePackage(id) {
+  const m = meta[id]; if (!m) throw new Error('Etap nie jest zapisany.'); let rec = null; try { rec = await tx('rec', 'readonly', (st) => st.get(id)); } catch { /* pamięć sesji */ } rec = rec || memRec[id]; if (!rec) throw new Error('Brak nagrania w pamięci.');
+  const man = { format: 'alter-scan-1', app: 'Skaner Stwórcy ALTER', stage: m, kdf: { alg: 'PBKDF2-SHA256', iterations: 310000, salt: b64(salt) }, cipher: 'AES-256-GCM', payload: { file: 'nagranie.enc', layout: 'porcje: [długość u32 LE][IV 12 B][szyfrogram + tag 16 B] …', chunk_plain_bytes: m.chunk } };
+  return zip([['manifest.json', enc.encode(JSON.stringify(man, null, 1))], ['nagranie.enc', rec.blob, rec.crc, rec.size]]);
+}
+window.__alterScan = { stagePackage, STAGES, meta: () => meta };
+let dl = null;
+async function getDl() { if (dl) return dl; try { dl = window.claude?.use ? await window.claude.use('downloads') : null; } catch { dl = null; } return dl; }
+async function exportAll() {
+  if (host) { const ids = STAGES.filter((s) => meta[s.id]).map((s) => s.id); let ok = 0; for (const id of ids) { $('emsg').textContent = `Przenoszę: ${meta[id].title}…`; try { await host(new Uint8Array(await (await stagePackage(id)).arrayBuffer()), pwMem); ok++; } catch (e) { $('emsg').textContent = `✗ ${meta[id].title}: ${e.message}`; return; } } $('emsg').textContent = `✓ Przeniesiono do profilu ALTER: ${ok} z ${ids.length}.`; return; }
+  await getDl();
+  const ids = STAGES.filter((s) => meta[s.id]).map((s) => s.id); if (!ids.length) return ($('emsg').textContent = 'Najpierw zapisz co najmniej jeden etap.');
+  if (!dl) { $('emsg').textContent = 'Zapisywanie plików niedostępne w tym widoku — otwórz skaner w przeglądarce Chrome.'; return; }
+  let ok = 0; for (const id of ids) { try { $('emsg').textContent = `Przygotowuję pakiet: ${meta[id].title}…`; await dl.save({ filename: `ALTER-skan-${String(STAGES.findIndex((s) => s.id === id) + 1).padStart(2, '0')}-${id}.zip`, data: await stagePackage(id) }); ok++; } catch (e) { if (e?.code === 'declined') continue; if (e?.code === 'host_unavailable') { $('emsg').textContent = 'Ta aplikacja nie zapisuje plików — otwórz link w Chrome.'; return; } if (e?.code === 'rate_limited') { await new Promise((r) => setTimeout(r, 2500)); } else { $('emsg').textContent = `Błąd zapisu: ${e?.message || e}`; return; } } }
+  $('emsg').textContent = `Zapisano pakietów: ${ok} z ${ids.length}.`;
+}
+$('unlockBtn').onclick = unlock; $('pw').onkeydown = (e) => { if (e.key === 'Enter') unlock(); };
+$('recBtn').onclick = () => { if (liveOK) { facing = STAGES[cur].cam; startLive(); return; } $('file').setAttribute('capture', STAGES[cur].cam); $('file').value = ''; $('file').click(); };
+if (liveOK) { $('galhint').classList.add('hidden'); }
+$('pickBtn').onclick = () => { $('file').removeAttribute('capture'); $('file').value = ''; $('file').click(); };
+$('file').onchange = (e) => onFile(e.target.files[0]);
+$('againBtn').onclick = () => { pending = null; $('saveBtn').disabled = true; $('recBtn').click(); };
+// w aplikacji ALTER (ta sama strona w oknie aplikacji): bezpośredni import do profilu Stwórcy, bez plików pośrednich
+let pwMem = null; const host = (() => { try { return window.parent !== window && window.parent.__alterScanImport ? window.parent.__alterScanImport : null; } catch { return null; } })();
+if (host) { $('expAll').textContent = 'Przenieś wszystkie etapy do profilu ALTER'; }
+$('saveBtn').onclick = saveStage; $('expAll').onclick = exportAll;
+$('list').onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b || busy) return; cur = +b.dataset.go; pending = null; $('shot').classList.add('hidden'); show(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+$('lockBtn').onclick = () => { pwMem = null; stopStream(); key = null; meta = {}; pending = null; ['stage', 'all', 'exp'].forEach((x) => $(x).classList.add('hidden')); $('lock').classList.remove('hidden'); $('pw').value = ''; $('pw2').classList.add('hidden'); $('lockinfo').textContent = 'Podaj hasło skanera, aby kontynuować.'; $('pbar').style.width = '0'; };
+$('wipeBtn').onclick = async () => { if ($('wipeBtn').dataset.sure !== '1') { $('wipeBtn').dataset.sure = '1'; $('wipeBtn').textContent = 'Na pewno? Dotknij ponownie'; return; } try { await tx('rec', 'readwrite', (s) => s.clear()); await tx('kv', 'readwrite', (s) => s.clear()); } catch {} meta = {}; $('wmsg').textContent = ' Usunięto.'; setTimeout(() => location.reload(), 800); };
+kvGet('kdf').then((k) => { if (k) { $('pw2').classList.add('hidden'); $('lockinfo').textContent = 'Podaj hasło skanera, aby kontynuować. Zapisane etapy czekają.'; $('unlockBtn').textContent = 'Odblokuj'; } });
+}
+</script>
+</body>
+</html>

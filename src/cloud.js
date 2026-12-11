@@ -176,8 +176,8 @@ export const _reset = () => { tokens.clear(); appTok = null; };
 // ---------- diagnostyka ----------
 export async function diagnostics({ wake = false } = {}) {
   const out = []; const step = async (name, fn) => { const t0 = Date.now(); try { const d = await fn(); out.push({ name, ok: true, detail: d, ms: Date.now() - t0 }); return d; } catch (e) { out.push({ name, ok: false, detail: e.message, ms: Date.now() - t0 }); return null; } };
-  await step('Klucz dostępu w telefonie', async () => { const i = keyInfo(); if (!i) throw new Error('brak — zaimportuj klucz'); return i.email; });
-  if (!key()) return out;
+  await step('Dostęp Google', async () => { if (config().auth === 'key' && keyInfo()) return `klucz awaryjny ${keyInfo().email}`; if (!signedIn()) throw new Error('zaloguj się kontem Google'); return 'konto Google (bez kluczy)'; });
+  if (!signedIn() && !(config().auth === 'key' && key())) return out;
   await step('Token Google (podpis w telefonie)', async () => { await accessToken(); return 'wydany'; });
   const st = await step('Usługa Cloud Run', async () => { const s = await status(); return `${s.state}${s.revision ? ` · ${s.revision}` : ''}`; });
   await step('Licznik wydatków (bucket)', async () => { const m = await meter(); if (!m.ok) throw new Error(m.error); return `${(m.usd_est || 0).toFixed(2)} / ${config().limitUsd} USD`; });
@@ -226,4 +226,39 @@ export async function importConfig(json) {
   if (j?.format !== 'alter-cloud-1' || !j.config) throw new Error('To nie jest kopia konfiguracji chmury ALTER.');
   const allowed = Object.fromEntries(Object.entries(j.config).filter(([k]) => k in DEFAULTS));
   return setConfig(allowed);
+}
+
+// ---------- rc.6: mobilny kreator konfiguracji chmury (wszystko z telefonu, bez komputera) ----------
+/** Polecenie do wklejenia w Google Cloud Shell (przeglądarka telefonu). preview=true — podgląd bez tworzenia czegokolwiek. */
+export async function installCommand({ preview = true } = {}) {
+  const { BUNDLE_B64, BUNDLE_SHA256 } = await import('./cloudbundle.js'); const p = config().project || 'PROJEKT';
+  return `mkdir -p ~/alter && cd ~/alter && echo '${BUNDLE_B64}' | base64 -d > alter.tgz && echo '${BUNDLE_SHA256}  alter.tgz' | sha256sum -c - && tar xzf alter.tgz && gcloud config set project ${p} && ${preview ? 'DRY_RUN=1' : 'ZATWIERDZAM=tak'} bash server/cloudrun/deploy.sh`;
+}
+export const LINKS = {
+  billing: (p) => `https://console.cloud.google.com/billing/linkedaccount?project=${encodeURIComponent(p)}`,
+  shell: () => 'https://shell.cloud.google.com/?show=terminal',
+  budgets: () => 'https://console.cloud.google.com/billing/budgets',
+};
+/** Stan kreatora: każdy krok sprawdzany prawdziwym zapytaniem do Google (gdy jesteś zalogowany). */
+export async function wizard() {
+  const c = config(); const steps = []; const add = (id, label, ok, detail = '', action = null) => steps.push({ id, label, ok, detail, action });
+  add('google', 'Logowanie kontem Google (bez kluczy w telefonie)', signedIn(), signedIn() ? 'zalogowano' : 'dotknij „Zaloguj Google”', 'signIn');
+  if (!signedIn()) return steps;
+  let proj = null;
+  try { proj = (await api(`https://cloudresourcemanager.googleapis.com/v1/projects/${encodeURIComponent(c.project || c.projectNumber || '121783488849')}`)).data; if (proj?.projectId && proj.projectId !== c.project) await setConfig({ project: proj.projectId, projectNumber: proj.projectNumber, bucket: `${proj.projectId}-alter-meter` }); add('project', 'Projekt Google Cloud', !!proj?.projectId, proj ? `${proj.name || ''} (${proj.projectId}, nr ${proj.projectNumber})` : ''); }
+  catch (e) { add('project', 'Projekt Google Cloud', false, e.status ? `HTTP ${e.status}` : e.message); return steps; }
+  const pid = config().project; let bill = null;
+  try { bill = (await api(`https://cloudbilling.googleapis.com/v1/projects/${pid}/billingInfo`)).data; add('billing', 'Rozliczenia włączone (płatne zasoby dopiero po instalacji)', !!bill?.billingEnabled, bill?.billingEnabled ? 'włączone' : 'wyłączone — włącz przyciskiem', 'billing'); }
+  catch (e) { add('billing', 'Rozliczenia', false, e.status ? `HTTP ${e.status}` : e.message, 'billing'); }
+  let svcOk = false;
+  try { const s = await status(); svcOk = !!s.url; add('install', 'Serwer głosu zainstalowany (Cloud Shell)', svcOk, `${s.state} · ${s.url}`, 'install'); }
+  catch (e) { add('install', 'Serwer głosu zainstalowany (Cloud Shell)', false, e.status === 404 ? 'jeszcze nie — skopiuj polecenie i wklej w Cloud Shell' : (e.status ? `HTTP ${e.status}` : e.message), 'install'); }
+  if (bill?.billingAccountName) {
+    try { const b = (await api(`https://billingbudgets.googleapis.com/v1/${bill.billingAccountName}/budgets`)).data; const mine = (b?.budgets || []).find((x) => x.displayName === 'ALTER AI — limit'); add('budget', 'Budżet z automatycznym wyłącznikiem', !!mine, mine ? `${mine.amount?.specifiedAmount?.units || '?'} ${mine.amount?.specifiedAmount?.currencyCode || ''} / mies.` : 'tworzy go instalacja'); }
+    catch (e) { add('budget', 'Budżet z automatycznym wyłącznikiem', false, e.status ? `HTTP ${e.status}` : e.message); }
+  }
+  add('consent', 'Zgoda na próbki głosu w chmurze (tylko RAM)', !!consent(), consent() ? `udzielona ${consent().at.slice(0, 10)}` : 'po Twojej decyzji', 'consent');
+  if (svcOk) add('voice', 'Używaj serwera w chmurze dla „Mój głos”', !!config().useForVoice, config().useForVoice ? 'tak' : 'włącz po teście', 'useForVoice');
+  await store.setSetting('cloudWizard', { at: new Date().toISOString(), done: steps.filter((s) => s.ok).length, total: steps.length });
+  return steps;
 }

@@ -55,7 +55,7 @@ async def main():
         await page.fill("[data-d=script]", SCRIPT); await page.dispatch_event("[data-d=script]", "change"); await W(800)
         await page.click("[data-render]")
         await page.wait_for_function("document.querySelector('[data-player] video') !== null || (document.querySelector('[data-busy]')?.textContent || '').includes('Nie udało')", timeout=1500000); await W(1500)
-        info = await page.inner_text("[data-player]"); check("film wygenerowany w aplikacji (H.264/MP4)", "MP4 · H264" in info, info)
+        info = await page.inner_text("[data-player]"); check("film MP4 = H.264 + AAC (odtwarzany wszędzie)", "MP4 · H264 + AAC" in info, info)
         pf = await page.inner_text("[data-preflight]"); check("kontrola przed wysłaniem: bez błędów (licencja głosu OK)", "⛔" not in pf, pf.replace(chr(10), " | "))
         await page.click("[data-preview]"); await page.wait_for_selector("[data-preview-frame]", timeout=20000); await W(800)
         html = await page.evaluate("document.querySelector('[data-preview-frame]').srcdoc"); open(f"{OUT}/podglad-u-odbiorcy.html", "w").write(html)

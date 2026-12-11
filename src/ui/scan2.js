@@ -6,6 +6,7 @@ import * as scanner from '../scanner.js';
 import * as engine from '../engine.js';
 import * as apihub from '../apihub.js';
 import { poseProxy } from '../facegeo.js';
+import * as scanImport from '../scanimport.js';
 
 const READ_TEXT = 'Dzień dobry, tu Michał. Dziękuję za wiadomość. Przygotowałem ofertę, cena i termin dostawy są w załączniku. Zadzwonię jutro przed południem, żeby omówić szczegóły.';
 const say = async (t) => { try { const v = await import('../voice.js'); await Promise.race([v.speak(t), new Promise((r) => setTimeout(r, Math.min(6000, 900 + t.length * 65)))]); } catch { /* bez głosu */ } };
@@ -32,6 +33,7 @@ export function renderScanners(app) {
     const ui = (app.ui.scans ||= { run: null, msg: '', live: '', progress: 0, result: null });
     const steps = onboardingSteps(); const done = steps.filter((s) => s.done).length; const next = steps.find((s) => !s.done);
     m.append(h('h2', {}, 'Skanery i profil'), h('div', { class: 'muted' }, 'Pomiary i wywiady, z których powstaje Twoja reprezentacja. Wynik działa dopiero po Twoim zatwierdzeniu. Wszystko zostaje zaszyfrowane na telefonie.'));
+    m.append(importCard(app));
     m.append(sec(`Pierwsze uruchomienie — ${done}/${steps.length}`, h('div', { class: 'bar' }, h('i', { style: `width:${Math.round((done / steps.length) * 100)}%` })),
       h('div', { 'data-onboarding': '' }, ...steps.map((s) => h('div', { class: 'row' }, h('span', { class: s.done ? 'ok-text' : 'muted' }, s.done ? '✓' : '○'), h('span', { class: 'grow' }, ` ${s.label}`)))),
       next ? h('button', { class: 'primary', 'data-continue': next.id, onclick: async () => {
@@ -156,4 +158,33 @@ function interviewCard(app) {
   return sec('🧭 Profil z wywiadów', h('div', { class: 'muted' }, 'Po każdym wywiadzie ALTER streszcza Twoje odpowiedzi. Zatwierdzony profil trafia do zasad Twojej reprezentacji (rozmowy, maile, agenci).'),
     ...kinds.map((k) => { const p = bh.profiles(k)[0]; const iv = Object.entries(engine.INTERVIEW_PROFILE).find(([, v]) => v === k)?.[0];
       return h('div', {}, h('div', { class: 'row' }, h('b', { class: 'grow' }, `${bh.KINDS[k].icon} ${bh.KINDS[k].label}`), iv ? h('button', { class: 'shrink', onclick: async () => { await engine.startInterview(iv); app.go('talk'); } }, p ? 'Wywiad ponownie' : 'Rozpocznij wywiad') : null), p ? profileBlock(app, p) : h('div', { class: 'muted' }, 'Jeszcze brak.')); }));
+}
+
+/** rc.6: pakiety ze Skanera Stwórcy (link HTTPS) → profil Stwórcy. Odszyfrowanie hasłem skanera, zapis w zaszyfrowanej bazie. */
+function importCard(app) {
+  const st = scanImport.status(); const n = st.filter((x) => x.ok).length;
+  const pw = h('input', { type: 'password', placeholder: 'hasło skanera', 'data-scan-pw': '' }); const out = h('div', { class: 'muted', 'data-scan-out': '' });
+  const file = h('input', { type: 'file', accept: '.zip,application/zip', multiple: true, style: 'display:none', 'data-scan-file': '', onchange: async () => {
+    if (!pw.value) { out.textContent = 'Najpierw wpisz hasło skanera.'; return; }
+    const lines = [];
+    for (const f of file.files) { out.textContent = `Odszyfrowuję ${f.name}…`; try { const r = await scanImport.importPackage(new Uint8Array(await f.arrayBuffer()), pw.value); lines.push(`✓ ${r.title} · jakość ${r.score}/100 · ${(r.size / 1e6).toFixed(1)} MB`); } catch (e) { lines.push(`✗ ${f.name}: ${e.message}`); } }
+    pw.value = ''; app.renderTab(); setTimeout(() => { const o = document.querySelector('[data-scan-out]'); if (o) o.textContent = lines.join('\n'); }, 50);
+  } });
+  return sec(`📥 Materiał ze Skanera Stwórcy — ${n}/10 etapów`,
+    h('div', { class: 'bar' }, h('i', { style: `width:${n * 10}%` })),
+    h('div', { class: 'muted', style: 'margin:6px 0' }, 'Zaimportuj zaszyfrowane pakiety (.zip) zapisane w Skanerze Stwórcy. Nagrania trafią do zaszyfrowanej pamięci telefonu i posłużą do budowy Twojej reprezentacji 3D oraz profilu zachowania. Nic nie jest wysyłane.'),
+    ...st.map((x) => h('div', { class: 'row' }, h('span', { class: x.ok ? 'ok-text' : 'muted' }, x.ok ? '✓' : '○'), h('span', { class: 'grow' }, ` ${x.title}`), h('span', { class: 'muted' }, x.ok ? `${x.score}/100` : 'brak'))),
+    h('button', { class: 'primary', style: 'margin:6px 0', 'data-live-scanner': '', onclick: () => openLiveScanner(app) }, '📷 Skaner na żywo — 10 etapów (podgląd kamery)'),
+    pw, h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { onclick: () => file.click() }, 'Importuj pakiety skanu (.zip)…'), file),
+    h('pre', { style: 'white-space:pre-wrap;margin:6px 0 0' }, out));
+}
+
+/** Skaner Stwórcy wewnątrz aplikacji: kamera na żywo (uprawnienia aplikacji), wyniki trafiają prosto do profilu (bez plików). */
+function openLiveScanner(app) {
+  globalThis.__alterScanImport = (bytes, pw) => scanImport.importPackage(bytes, pw);
+  const close = () => { wrap.remove(); delete globalThis.__alterScanImport; app.renderTab(); };
+  const fr = h('iframe', { src: 'skaner/index.html', allow: 'camera; microphone; fullscreen', style: 'border:0;width:100%;height:calc(100% - 52px);background:#fff' });
+  const wrap = h('div', { 'data-live-scanner-frame': '', style: 'position:fixed;inset:0;z-index:9999;background:#0e2a30' },
+    h('div', { class: 'row', style: 'height:52px;padding:0 10px;color:#fff;align-items:center' }, h('b', { class: 'grow' }, 'Skaner Stwórcy'), h('button', { class: 'shrink', onclick: close }, '✕ Zamknij')), fr);
+  document.body.append(wrap);
 }

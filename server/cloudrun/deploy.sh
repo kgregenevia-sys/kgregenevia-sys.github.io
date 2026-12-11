@@ -10,8 +10,9 @@
 #   • bucket licznika wydatków (1 mały plik JSON na miesiąc; bez próbek głosu — nigdy)
 #   • sekret „alter-voice-token” (token aplikacji; generowany tu, nigdzie nie wyświetlany)
 #   • usługa Cloud Run „alter-voice”: 0–1 instancja, 1 żądanie naraz, 4 vCPU / 8 GiB, tylko z uwierzytelnieniem
-#   • konto „alter-phone” (telefon: wywołanie usługi, start/stop, odczyt zużycia) + klucz do zaimportowania w ALTER
-#   • temat Pub/Sub + funkcja „alter-killswitch” + budżet z progami 50/90/100% (przy 100% serwer jest wyłączany)
+#   • konto „alter-invoker” (BEZ kluczy): jedyne prawo — wywołanie usługi; Twój telefon (konto Google) prosi o jego krótkotrwały token
+#   • temat Pub/Sub + funkcja „alter-killswitch” + budżet z progami 50/90/100% (przy 100% serwer jest wyłączany;
+#     rozliczeń projektu NIE odłączamy). Twardy limit 8 USD liczy sam serwer na bieżąco — zapas 2 USD na opóźnienia danych Google.
 set -euo pipefail
 
 PROJECT="${PROJECT:-$(gcloud config get-value project 2>/dev/null)}"
@@ -22,7 +23,7 @@ TAG="${TAG:-rc6-$(date +%Y%m%d-%H%M)}"
 CPU="${CPU:-4}"; MEM="${MEM:-8Gi}"; MEM_GIB="${MEM%Gi}"
 LIMIT_USD="${LIMIT_USD:-8}"            # twardy limit mocy obliczeniowej w serwerze (USD/mies.)
 BUDGET_USD="${BUDGET_USD:-10}"          # budżet całości (USD/mies.) — przy 100% wyłącznik zatrzymuje serwer
-BILLING_OFF_FRACTION="${BILLING_OFF_FRACTION:-0}"   # 0 = nie odłączaj rozliczeń projektu (decyzja właściciela)
+OWNER="${OWNER:-$(gcloud config get-value account 2>/dev/null || true)}"   # Twoje konto Google (Cloud Shell: zalogowane)
 T3="${T3:-v3}"
 SRC_DIR="$(cd "$(dirname "$0")/../voice" && pwd)"
 KS_DIR="$(cd "$(dirname "$0")/killswitch" && pwd)"
@@ -32,7 +33,7 @@ if [[ "$PROJECT" =~ ^[0-9]+$ ]]; then PROJECT="$(gcloud projects describe "$PROJ
 BUCKET="${BUCKET:-${PROJECT}-alter-meter}"
 IMG="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/voice:${TAG}"
 SA_RUN="alter-voice-run@${PROJECT}.iam.gserviceaccount.com"
-SA_PHONE="alter-phone@${PROJECT}.iam.gserviceaccount.com"
+SA_INV="alter-invoker@${PROJECT}.iam.gserviceaccount.com"
 SA_KS="alter-killswitch@${PROJECT}.iam.gserviceaccount.com"
 
 run() { echo "+ $*"; [ "${DRY_RUN:-0}" = "1" ] || "$@"; }
@@ -53,7 +54,7 @@ case "$CUR" in USD) BUDGET="${BUDGET_USD}USD";; PLN) BUDGET="${BUDGET_PLN:-40}PL
 # 1) usługi Google potrzebne do działania
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com \
   pubsub.googleapis.com cloudfunctions.googleapis.com eventarc.googleapis.com billingbudgets.googleapis.com cloudbilling.googleapis.com \
-  monitoring.googleapis.com storage.googleapis.com iam.googleapis.com --project "$PROJECT"
+  monitoring.googleapis.com storage.googleapis.com iam.googleapis.com iamcredentials.googleapis.com cloudresourcemanager.googleapis.com --project "$PROJECT"
 
 # 2) rejestr obrazów + sprzątanie starych wersji (koszt przechowywania)
 exists gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" || \
@@ -69,22 +70,20 @@ exists gcloud storage buckets describe "gs://${BUCKET}" --project "$PROJECT" || 
   run gcloud storage buckets create "gs://${BUCKET}" --project "$PROJECT" --location "$REGION" --uniform-bucket-level-access --public-access-prevention
 
 # 4) konta usług (każde z minimum uprawnień)
-for sa in alter-voice-run alter-phone alter-killswitch; do
+for sa in alter-voice-run alter-invoker alter-killswitch; do
   exists gcloud iam service-accounts describe "${sa}@${PROJECT}.iam.gserviceaccount.com" --project "$PROJECT" || \
     run gcloud iam service-accounts create "$sa" --project "$PROJECT" --display-name "ALTER ${sa#alter-}"
 done
 run gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:${SA_RUN}" --role roles/storage.objectUser
-run gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member "serviceAccount:${SA_PHONE}" --role roles/storage.objectViewer
-run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:${SA_PHONE}" --role roles/monitoring.viewer --condition=None
+# telefon (Twoje konto Google) może poprosić o token tożsamości konta alter-invoker — bez żadnego stałego klucza
+[ -n "$OWNER" ] && run gcloud iam service-accounts add-iam-policy-binding "$SA_INV" --project "$PROJECT" --member "user:${OWNER}" --role roles/iam.serviceAccountOpenIdTokenCreator
 
 # 5) token aplikacji w Secret Manager (generowany tutaj; nie trafia na ekran ani do logów)
 if ! exists gcloud secrets describe alter-voice-token --project "$PROJECT"; then
   if [ "${DRY_RUN:-0}" = "1" ]; then echo "+ (openssl rand -hex 32) | gcloud secrets create alter-voice-token --replication-policy=user-managed --locations=${REGION}"
   else openssl rand -hex 32 | tr -d '\n' | gcloud secrets create alter-voice-token --project "$PROJECT" --replication-policy=user-managed --locations="$REGION" --data-file=-; fi
 fi
-for sa in "$SA_RUN" "$SA_PHONE"; do
-  run gcloud secrets add-iam-policy-binding alter-voice-token --project "$PROJECT" --member "serviceAccount:${sa}" --role roles/secretmanager.secretAccessor
-done
+run gcloud secrets add-iam-policy-binding alter-voice-token --project "$PROJECT" --member "serviceAccount:${SA_RUN}" --role roles/secretmanager.secretAccessor
 
 # 6) budowa obrazu w Cloud Build (w Warszawie) — z kodu w tym katalogu
 #    domyślna maszyna (e2-standard-2) = w darmowym limicie Cloud Build
@@ -105,38 +104,26 @@ run gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" --image
   --set-env-vars "ALTER_EPHEMERAL=1,ALTER_LAZY_MODEL=1,ALTER_METER_BUCKET=${BUCKET},ALTER_LIMIT_USD=${LIMIT_USD},ALTER_VCPU=${CPU},ALTER_MEM_GIB=${MEM_GIB},ALTER_REGION=${REGION},ALTER_PURGE_IDLE_S=900,ALTER_MAX_QUEUE=1" \
   --set-secrets "ALTER_TOKEN=alter-voice-token:latest" \
   --labels app=alter,part=voice
-run gcloud run services add-iam-policy-binding "$SERVICE" --project "$PROJECT" --region "$REGION" --member "serviceAccount:${SA_PHONE}" --role roles/run.invoker
-run gcloud run services add-iam-policy-binding "$SERVICE" --project "$PROJECT" --region "$REGION" --member "serviceAccount:${SA_PHONE}" --role roles/run.developer
+run gcloud run services add-iam-policy-binding "$SERVICE" --project "$PROJECT" --region "$REGION" --member "serviceAccount:${SA_INV}" --role roles/run.invoker
 run gcloud run services add-iam-policy-binding "$SERVICE" --project "$PROJECT" --region "$REGION" --member "serviceAccount:${SA_KS}" --role roles/run.developer
-run gcloud iam service-accounts add-iam-policy-binding "$SA_RUN" --project "$PROJECT" --member "serviceAccount:${SA_PHONE}" --role roles/iam.serviceAccountUser
 
 # 8) wyłącznik kosztów: budżet → Pub/Sub → funkcja zatrzymująca serwer
 exists gcloud pubsub topics describe alter-budget --project "$PROJECT" || run gcloud pubsub topics create alter-budget --project "$PROJECT"
 run gcloud functions deploy alter-killswitch --gen2 --project "$PROJECT" --region "$REGION" --runtime python312 \
   --source "$KS_DIR" --entry-point on_budget --trigger-topic alter-budget --service-account "$SA_KS" \
   --max-instances 1 --memory 256Mi --timeout 60s \
-  --set-env-vars "ALTER_PROJECT=${PROJECT},ALTER_REGION=${REGION},ALTER_SERVICE=${SERVICE},STOP_FRACTION=1.0,BILLING_OFF_FRACTION=${BILLING_OFF_FRACTION}"
-if [ "$BILLING_OFF_FRACTION" != "0" ]; then
-  run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:${SA_KS}" --role roles/billing.projectManager --condition=None || \
-    echo "UWAGA: nie nadano prawa odłączania rozliczeń — wyłącznik zatrzyma tylko serwer"
-fi
+  --set-env-vars "ALTER_PROJECT=${PROJECT},ALTER_REGION=${REGION},ALTER_SERVICE=${SERVICE},STOP_FRACTION=1.0"
 if [ -n "$BILLING_ACC" ] && ! gcloud billing budgets list --billing-account "$BILLING_ACC" --format='value(displayName)' 2>/dev/null | grep -qx "ALTER AI — limit"; then
   run gcloud billing budgets create --billing-account "$BILLING_ACC" --display-name "ALTER AI — limit" --budget-amount "$BUDGET" \
-    --filter-projects "projects/${PROJECT}" --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 \
+    --filter-projects "projects/${PROJECT}" --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 --threshold-rule percent=1.0,basis=forecasted-spend \
     --notifications-rule-pubsub-topic "projects/${PROJECT}/topics/alter-budget"
 fi
 
-# 9) klucz dla telefonu (jedyny sekret, który przenosisz: plik → ALTER → Infrastruktura → Importuj klucz)
-if [ "${DRY_RUN:-0}" != "1" ] && [ ! -f "$HOME/alter-phone-key.json" ]; then
-  gcloud iam service-accounts keys create "$HOME/alter-phone-key.json" --iam-account "$SA_PHONE" --project "$PROJECT"
-  chmod 600 "$HOME/alter-phone-key.json"
-fi
 URL="$( [ "${DRY_RUN:-0}" = "1" ] && echo "https://${SERVICE}-<hash>.${REGION}.run.app" || gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.url)')"
 cat <<T
 
 == GOTOWE ==
 Adres usługi: ${URL}
-Klucz telefonu: ~/alter-phone-key.json — pobierz (Cloud Shell → ⋮ → Pobierz), zaimportuj w ALTER (☰ → Infrastruktura),
-potem USUŃ go z Cloud Shell:  rm ~/alter-phone-key.json
+Telefon: ALTER → ☰ → Infrastruktura → „Sprawdź instalację” (logujesz się swoim kontem Google — bez kluczy).
 Budżet: ${BUDGET}/mies. (50/90/100%); przy 100% serwer zostaje wyłączony automatycznie. Twardy limit w serwerze: ${LIMIT_USD} USD.
 T
