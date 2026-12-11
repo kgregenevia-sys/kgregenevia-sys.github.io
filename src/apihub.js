@@ -70,7 +70,8 @@ export async function synthMyVoice(text, lang, { signal, style = null, speed = n
   const H = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const hd = (k) => Number(H[k.toLowerCase()] || 0);
   const quality = { serverMs: hd('X-Synth-Ms'), seconds: hd('X-Audio-Seconds'), rms: hd('X-Audio-Rms'), peak: hd('X-Audio-Peak'), clipping: hd('X-Audio-Clipping') };
-  await store.put('costs', { provider: 'alter-voice', model: 'xtts-v2', input: text.length, output: 0, usd: 0, purpose: 'tts', ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
+  await store.put('costs', { provider: 'alter-voice', model: 'xtts-v2', input: text.length, output: 0, usd: 0, purpose: 'tts', lang, ts: new Date().toISOString(), latency_ms: Math.round(performance.now() - t0) });
+  (await import('./latency.js')).recordClone(lang, { ok: quality.seconds > 0.3 && quality.rms > 0.003, ms: Math.round(performance.now() - t0), seconds: quality.seconds }).catch(() => {});
   return { blob, latencyMs: Math.round(performance.now() - t0), quality };
 }
 

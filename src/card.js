@@ -33,8 +33,46 @@ const FORBIDDEN = [
   [/\bPESEL\b|\bIBAN\b|numer konta|nr konta/i, 'dane identyfikacyjne / konto'],
 ];
 
-export function card() { return { ...DEFAULT_CARD, ...(store.get('settings', 'card')?.value || {}) }; }
-export async function saveCard(c) { await store.setSetting('card', c); await store.logEvent('card.updated', { offers: c.offers?.length || 0 }); }
+// ---------- wiele wizytówek (rc.5): każda prywatna, dopóki Stwórca świadomie jej nie opublikuje ----------
+export const cards = () => store.all('cards').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+export const activeId = () => { const id = store.get('settings', 'activeCard')?.value; return cards().some((c) => c.id === id) ? id : cards()[0]?.id || null; };
+export function card(id = activeId()) {
+  const rec = id ? store.get('cards', id) : null;
+  return { ...DEFAULT_CARD, ...(rec || store.get('settings', 'card')?.value || {}), ...(rec ? {} : { name: 'Wizytówka główna' }) };
+}
+export async function saveCard(c) {
+  const { published, published_at, consent, ...rest } = c; // publikacji nie da się zmienić zwykłym zapisem
+  const prev = c.id ? store.get('cards', c.id) : null;
+  const saved = await store.put('cards', { ...rest, name: rest.name || 'Wizytówka', published: prev?.published || false, published_at: prev?.published_at || null, consent: prev?.consent || null });
+  if (!store.get('settings', 'activeCard')?.value) await store.setSetting('activeCard', saved.id);
+  if (saved.id === activeId()) await store.setSetting('card', saved); // zgodność z dotychczasowymi modułami
+  await store.logEvent('card.updated', { card: saved.id, offers: c.offers?.length || 0 });
+  return saved;
+}
+export async function newCard(name = 'Nowa wizytówka', { from = null } = {}) {
+  if (!cards().length) await saveCard({ ...card(), name: card().name || 'Wizytówka główna' }); // dotychczasowa staje się „główną”
+  const base = from ? structuredClone(card(from)) : structuredClone(DEFAULT_CARD);
+  delete base.id; delete base.created_at; delete base.links;
+  const c = await saveCard({ ...base, name, links: [] }); await store.logEvent('card.created', { card: c.id, from }); return c;
+}
+export async function setActive(id) { if (!store.get('cards', id)) throw new Error('Brak wizytówki.'); await store.setSetting('activeCard', id); await store.setSetting('card', store.get('cards', id)); }
+export async function removeCard(id, { authorized = false } = {}) {
+  if (!authorized) throw Object.assign(new Error('Usunięcie wizytówki wymaga PIN-u.'), { code: 'AUTH' });
+  if (cards().length <= 1) throw new Error('Zostaw co najmniej jedną wizytówkę.');
+  await store.del('cards', id); if (store.get('settings', 'activeCard')?.value === id) await setActive(cards()[0].id);
+  await store.logEvent('card.deleted', { card: id });
+}
+/** Publikacja wyłącznie za wyraźną zgodą Stwórcy (PIN + potwierdzenie treści zgody). Wycofanie zawsze możliwe. */
+export async function setPublished(id, on, { authorized = false, consent = '' } = {}) {
+  const c = store.get('cards', id); if (!c) throw new Error('Brak wizytówki.');
+  if (on) {
+    if (!authorized || !/publikuj|zgadzam/i.test(consent)) throw Object.assign(new Error('Publikacja wymaga PIN-u i Twojej wyraźnej zgody.'), { code: 'CONSENT' });
+    buildPublicPackage({ ...DEFAULT_CARD, ...c }); // rzuca, jeśli w treści są dane poufne
+  }
+  const saved = await store.put('cards', { ...c, published: !!on, published_at: on ? new Date().toISOString() : null, consent: on ? { text: consent, at: new Date().toISOString() } : null, links: on ? c.links : (c.links || []).map((l) => ({ ...l, revoked: true })) });
+  await store.logEvent(on ? 'card.published' : 'card.unpublished', { card: id });
+  return saved;
+}
 
 /** Szuka danych poufnych w tekście. */
 export function findForbidden(text) {
@@ -96,7 +134,8 @@ DOKUMENTY DO POKAZANIA:\n${docs}`;
 }
 
 /** Nowy link z terminem ważności (dni; 0 = bezterminowo). Identyfikator losowy, 128 bitów. */
-export function newLink(label, days = 7) {
+export function newLink(label, days = 7, c = card()) {
+  if (!c.published) throw Object.assign(new Error('Wizytówka jest prywatna — link publiczny wymaga wcześniejszej publikacji (PIN + zgoda).'), { code: 'PRIVATE' });
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   return { id, label: String(label || 'link').slice(0, 60), created_at: new Date().toISOString(), expires_at: days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null, revoked: false };
 }

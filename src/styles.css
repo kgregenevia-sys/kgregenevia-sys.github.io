@@ -261,3 +261,6 @@ a.btn { display: inline-block; padding: 9px 14px; border-radius: 12px; backgroun
 .bar > i { display: block; height: 100%; width: 0; background: var(--gold, #c9a54c); transition: width .3s; }
 .scan-instr { font-size: 20px; font-weight: 650; margin: 6px 0; line-height: 1.35; }
 [data-onboarding] .row { padding: 3px 0; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.tbl th, .tbl td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.tbl th { color: var(--muted); font-weight: 600; }

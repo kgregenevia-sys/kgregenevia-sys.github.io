@@ -743,6 +743,11 @@ export async function instanceReport(inst, { signal } = {}) {
   return { ...base, summary: r.text.trim() };
 }
 
+/** Proste wywołanie modelu dla modułów pomocniczych (podsumowanie tygodnia, akademia, tłumacz). */
+export async function callModel({ tier = 'economy', system, user, purpose = 'helper', signal, maxTokens = 800 } = {}) {
+  return callWithFallback({ tier, system, messages: [{ role: 'user', content: String(user).slice(0, 12000) }], signal, purpose, cid: store.uid(), maxTokens });
+}
+
 // ---------- ALTER MULTI-AGENT: wykonanie zadania przekazanego przez innego agenta ----------
 export async function agentTask({ rep, task, input, notes = '', caps = [], signal } = {}) {
   const factory = await import('./factory.js'); const brainmap = await import('./brainmap.js');

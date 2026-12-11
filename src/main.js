@@ -20,6 +20,8 @@ import * as bio from './biometric.js';
 import * as behavior from './behavior.js';
 import * as mail2 from './ui/mail2.js';
 import * as scan2 from './ui/scan2.js';
+import * as latency from './latency.js';
+import * as extra2 from './ui/extra2.js';
 import { MEMORY_CATEGORIES, MEMORY_KINDS, searchMemories } from './memory.js';
 import { formatDatePL } from './intents.js';
 import * as apihub from './apihub.js';
@@ -192,6 +194,9 @@ const DRAWER = [
   ]],
   ['MOJA PRACA', [
     ['business', '▣', 'Mój biznes', 'Projekty i firmy osobno: klienci, zadania, ustalenia, oferty, ryzyka.'],
+    ['interpreter', '🗣️', 'Tłumacz na żywo', 'Rozmowa z kimś w innym języku: Ty mówisz po polsku, ALTER mówi w języku rozmówcy i odwrotnie.'],
+    ['weekly', '📊', 'Podsumowanie tygodnia', 'Rozmowy, zadania, poczta, wideo, agenci i koszty z ostatnich 7 dni.'],
+    ['academy', '🎓', 'Kursy i quizy', 'Akademia: kursy z quizami i powtórkami — języki i wiedza branżowa.'],
     ['scanners', '🧬', 'Skanery i profil', 'Pierwsze uruchomienie krok po kroku, pomiar głosu, ruchu głowy, spojrzenia i gestów, wierność klonu głosu, profil z wywiadów.'],
     ['mail', '✉️', 'Centrum korespondencji', 'Gmail i poczta domenowa: odbiór, odpowiedzi, wiadomości wideo Twoim głosem w języku odbiorcy — wysyłka po Twojej akceptacji.'],
     ['sales', '💼', 'Cykl sprzedaży', 'Lead → płatność; dostawcy, produkty, zapotrzebowania, dopasowania, prowizje, terminy — osobno dla każdej firmy.'],
@@ -288,7 +293,7 @@ function makeVideoAvatar0(canvas, framing = 'head') {
 }
 const app = { ui, go: (t) => go(t), renderTab: () => renderTab(), pendingCard: (x) => pendingCard(x), prefs: () => prefs(), setPrefs: (p) => setPrefs(p), pinGate: (t) => pinGate(t), controlCardEditor: (x) => controlCardEditor(x), makeAvatar: (c, f) => makeVideoAvatar(c, f) };
 registerScreens();
-function registerScreens() { Object.assign(SCREENS, { scanners: scan2.renderScanners(app), mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
+function registerScreens() { Object.assign(SCREENS, { weekly: extra2.renderWeekly(app), academy: extra2.renderAcademy(app), interpreter: extra2.renderInterpreter(app), scanners: scan2.renderScanners(app), mail: mail2.renderMail(app), connect: work2.renderConnect(app), sales: work2.renderSales(app), voicepanel: voice2.renderVoicePanel(app), costs: costsUi.renderCosts(app), factory: agents2.renderFactory(app), conversations: agents2.renderConversations(app), ingest: learn2.renderIngest(app), teach: brain2.renderTeach(app), lab: brain2.renderLab(app), understand: brain2.renderUnderstand(app), talk: renderTalk, memory: renderMemory, tasks: renderTasks, brain: renderBrain, me: renderMe, settings: renderSettings, growth: renderGrowth, spirit: renderSpirit, screen: renderScreen, avatar3d: renderAvatarMode, scan: renderScan, mirror: renderMirror, learn: renderLearn, knowledge: renderKnowledge, analyze: renderAnalyze, apihub: renderApiHub, style: renderStyle, agent: renderAgent, card: renderCard, learnhub: renderLearnHub, world: renderWorld, instances: renderInstances, business: renderBusiness, finance: renderFinance, health: renderHealth, integrations: renderIntegrations, guardian: renderGuardian, updates: renderUpdates, brainmap: renderBrainMap, area: renderArea, identity: renderIdentity, reps: renderReps, work: renderWork, creator: renderCreator, video: video2.renderVideo(app) });
 }
 
 // ---------- ROZMOWA ----------
@@ -382,7 +387,8 @@ async function send(text, source, opts = {}) {
   const speakOn = !ui.muted && (source === 'głos' || prefs().autoSpeak);
   const token = voice.newSpeechToken();
   let streamed = false, emoted = false;
-  const splitter = voice.sentenceSplitter((s) => speakOn && voice.speak(s, { token }));
+  const meter = latency.turn({ source, text });
+  const splitter = voice.sentenceSplitter((s) => { if (speakOn) { meter.mark('first_speech'); voice.speak(s, { token }); } });
   try {
     const res = await engine.handleInput(text, {
       source, signal: ctrl.signal, getScreen: floating.supported() ? floating.getScreen : null, modeOverride: opts.modeOverride || null,
@@ -392,7 +398,7 @@ async function send(text, source, opts = {}) {
         if (info?.status) { ab._body.textContent = info.status; return; }
         if (info?.switching) { ab._body.textContent = `Zmieniam dostawcę (${PROVIDERS[info.switching]?.label} nie odpowiada)…`; return; }
         if (!d) return;
-        streamed = true;
+        meter.mark('first_token'); streamed = true;
         ab._body.textContent = full;
         splitter.push(d);
         if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
@@ -403,10 +409,11 @@ async function send(text, source, opts = {}) {
     const fin = bubble('assistant', res.content, res, res.id);
     ab.replaceWith(fin);
     if (!emoted && !res.emotions?.length && res.content) { const g = guessEmotion(res.content); if (g) playEmotion(g); }
-    if (streamed) splitter.flush(); else if (speakOn && res.content) voice.speak(res.content, { token });
+    if (streamed) splitter.flush(); else if (speakOn && res.content) { meter.mark('first_speech'); voice.speak(res.content, { token }); }
+    meter.end({ ok: true, reply: res.content || '', model: res.model || null, spoken: speakOn }).catch(() => {});
     if (chatEl) chatEl.scrollTop = chatEl.scrollHeight;
   } catch (e) {
-    ab._body.textContent = `Błąd: ${e.message}`;
+    ab._body.textContent = `Błąd: ${e.message}`; meter.end({ ok: false, error: e.message }).catch(() => {});
   } finally {
     ui.busy = false;
     ui.abort = null;
@@ -1224,6 +1231,7 @@ function renderAgentBase(m) {
 // ---------- MODUŁ 15: WIZYTÓWKA AI ----------
 function renderCard(m) {
   const c = structuredClone(cardM.card());
+  if (!c.name) c.name = 'Wizytówka główna';
   const inp = (obj, key, ph, type = 'text') => { const el = h('input', { type, placeholder: ph, value: obj[key] || '' }); el.oninput = () => { obj[key] = el.value; }; return el; };
   const ta = (obj, key, ph) => { const el = h('textarea', { placeholder: ph }, obj[key] || ''); el.oninput = () => { obj[key] = el.value; }; return el; };
   const list = (arr, mk, empty) => { const wrap = h('div'); const draw = () => { wrap.replaceChildren(arr.length ? arr.map((it, i) => mk(it, i, draw)) : h('div', { class: 'muted' }, empty)); }; draw(); wrap.redraw = draw; return wrap; };
@@ -1262,6 +1270,15 @@ function renderCard(m) {
     const b = bubble('assistant', '…'); pv.append(b);
     try { const r = await engine.businessChat(pkg, hist, { onDelta: (d, full) => { if (full) b._body.textContent = full; } }); hist.push({ role: 'assistant', content: r.text }); b._body.textContent = r.text; voice.speak(r.text, { token: voice.newSpeechToken() }); } catch (e) { b._body.textContent = e.code === 'NO_KEYS' ? 'Podgląd wymaga klucza modelu (☰ → Silnik AI i modele).' : `Błąd: ${e.message}`; }
   };
+  // wiele wizytówek: przełącznik, nowa/duplikat/usuń, publikacja wyłącznie za zgodą (PIN + słowo „publikuję”)
+  const all = cardM.cards(); const act = cardM.activeId();
+  m.append(h('div', { class: 'chips', 'data-cards': '' }, ...all.map((x) => h('button', { class: `chip ${x.id === act ? 'on' : ''}`, 'data-card': x.name, onclick: async () => { await cardM.setActive(x.id); renderTab(); } }, `${x.name}${x.published ? ' · 🌐' : ' · 🔒'}`)),
+    h('button', { class: 'chip', 'data-card-new': '', onclick: async () => { const n = prompt('Nazwa nowej wizytówki (np. „EYFEL — Niemcy”)', 'Nowa wizytówka'); if (!n) return; const x = await cardM.newCard(n); await cardM.setActive(x.id); renderTab(); } }, '+ Nowa'),
+    act ? h('button', { class: 'chip', 'data-card-dup': '', onclick: async () => { const x = await cardM.newCard(`${c.name || 'Wizytówka'} (kopia)`, { from: act }); await cardM.setActive(x.id); renderTab(); } }, 'Duplikuj') : null),
+    act ? h('div', { class: 'row', 'data-card-pub': '' }, h('span', { class: 'grow muted' }, c.published ? `🌐 Opublikowana ${fmtDate(c.published_at)} — możesz wycofać w każdej chwili.` : '🔒 Prywatna — nikt poza Tobą jej nie widzi. Publikacja tylko za Twoją zgodą.'),
+      c.published ? h('button', { class: 'shrink', onclick: async () => { await cardM.setPublished(act, false); toast('Publikacja wycofana, linki unieważnione.'); renderTab(); } }, 'Wycofaj publikację')
+        : h('button', { class: 'shrink', 'data-card-publish': '', onclick: async () => { const zg = prompt('Aby opublikować, wpisz: publikuję'); if (!zg) return; if (!(await pinGate('Publikacja wizytówki — PIN'))) return; try { await cardM.setPublished(act, true, { authorized: true, consent: zg }); toast('Opublikowana.'); } catch (e) { toast(e.message); } renderTab(); } }, 'Opublikuj…'),
+      all.length > 1 ? h('button', { class: 'shrink danger', onclick: async () => { if (!(await pinGate(`Usunięcie wizytówki „${c.name}” — PIN`))) return; await cardM.removeCard(act, { authorized: true }); renderTab(); } }, 'Usuń') : null) : null);
   m.append(h('h2', {}, 'Wizytówka AI — moduł 15'),
     h('div', { class: 'card' }, h('b', {}, '🧱 Dwa oddzielne mózgi'), h('div', { class: 'muted', style: 'margin-top:4px' }, 'PRYWATNY (ten telefon): pamięć, zadania, styl, klucze — nie opuszcza urządzenia.\nBIZNESOWY (wizytówka): widzi tylko pakiet, który tu zatwierdzisz. Eksport jest blokowany, jeśli wykryję marże, prowizje, ceny zakupu, dostawców, klucze, hasła lub dokumenty poufne.\nWizytówka zawsze mówi, że jest Twoim przedstawicielem AI, nie zawiera umów, nie daje gwarancji, a rezerwacje oznacza „DO POTWIERDZENIA”.')),
     h('div', { class: 'card' }, h('b', {}, '👤 Kim jesteś dla klientów'), inp(c.owner, 'name', 'imię i nazwisko'), h('div', { style: 'height:4px' }), inp(c.owner, 'company', 'firma'), h('div', { style: 'height:4px' }), inp(c.owner, 'role', 'rola (np. CEO, pośrednik)'), h('div', { style: 'height:4px' }), inp(c.owner, 'email', 'publiczny e-mail'), h('div', { style: 'height:4px' }), inp(c.owner, 'website', 'https://strona'), h('div', { style: 'height:4px' }), ta(c, 'intro', 'Krótko o firmie — co robicie, dla kogo, gdzie')),

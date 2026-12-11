@@ -6,10 +6,23 @@ import { LANGS } from '../lang.js';
 
 const name = (l) => `${LANGS[l]?.flag || ''} ${LANGS[l]?.label || l}`;
 
+import * as latency from '../latency.js';
+function latencyBox() {
+  const st = latency.stats(); const mx = latency.matrix().filter((r) => r.reply || r.spoken || r.clone);
+  const ms = (x) => (x == null ? '—' : x >= 1000 ? `${(x / 1000).toFixed(1)} s` : `${x} ms`);
+  return h('div', { class: 'card', 'data-latency': '' }, h('b', {}, '⏱ Rozmowa na żywo — pomiary i języki'),
+    h('div', { class: 'muted' }, 'Liczone z Twoich prawdziwych rozmów: czas do pierwszych słów modelu, do startu mowy i całej odpowiedzi. Język oznaczam jako działający dopiero, gdy udało się w nim odpowiedzieć i mówić.'),
+    st.length ? h('table', { class: 'tbl' }, h('tr', {}, ...['Język', 'Tury', 'Pierwsze słowa', 'Start mowy', 'Całość', 'Klon głosu'].map((x) => h('th', {}, x))),
+      ...st.map((s) => h('tr', {}, h('td', {}, s.label), h('td', {}, `${s.ok}/${s.turns}`), h('td', {}, ms(s.first_token_ms)), h('td', {}, ms(s.first_speech_ms)), h('td', {}, ms(s.total_ms)), h('td', {}, s.clone ? `${s.cloneOk}/${s.clone} · ${ms(s.clone_ms)}` : '—'))))
+      : h('div', { class: 'muted' }, 'Brak pomiarów — porozmawiaj z ALTER głosem.'),
+    mx.length ? h('div', { 'data-langs': '' }, h('div', { style: 'height:6px' }), ...mx.map((r) => h('div', {}, `${r.verified ? '✓' : '◐'} ${r.label}: odpowiedź ${r.reply ? '✓' : '—'} · mowa ${r.spoken ? '✓' : '—'} · rozpoznanie głosu ${r.voiceIn ? '✓' : '—'} · Twój klon ${r.clone ? '✓' : '—'}`)),
+      h('div', { class: 'muted' }, 'Pozostałe języki: nie sprawdzono — nie deklaruję ich działania.')) : null);
+}
 export function renderVoicePanel(app) {
   return (m) => {
     const box = h('div', {}, h('div', { class: 'muted' }, 'Sprawdzam serwer głosu…'));
     const vs = apihub.voiceServer();
+    m.append(latencyBox());
     m.append(h('h2', {}, 'Mój głos'),
       h('div', { class: 'card', style: 'border-color:var(--gold)' }, h('b', {}, 'Infrastruktura'), h('div', { class: 'muted' }, 'Klon Twojego głosu działa na OSOBNYM komputerze z serwerem głosu (XTTS-v2, ok. 4 GB RAM, najlepiej z kartą graficzną). Telefon sam go nie uruchomi. Serwer startuje automatycznie (systemd / Docker / Harmonogram zadań Windows — pliki w server/voice) — nie musisz niczego uruchamiać ręcznie przy każdym użyciu.'),
         h('div', { class: 'muted' }, `Głos zastępczy, gdy serwer jest niedostępny: głos systemu telefonu (NIE Twój głos).`),
