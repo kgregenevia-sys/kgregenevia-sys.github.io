@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(FloatingHumanPlugin.class);
         registerPlugin(SecureUnlockPlugin.class);
+        registerPlugin(GoogleAuthzPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

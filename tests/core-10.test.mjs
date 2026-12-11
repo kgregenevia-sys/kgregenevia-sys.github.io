@@ -42,12 +42,12 @@ test('T05: kopia bezpieczeństwa → wyczyszczenie → odtworzenie (dane wracaj�
   assert.equal(store.all('memories').length, before);
 });
 
-test('T06/T44: migracja 0.4.0 → bieżący schemat (2, potem 3) nie rozszerza uprawnień; rollback przywraca stan sprzed migracji', async () => {
+test('T06/T44: migracja 0.4.0 → bieżący schemat (wszystkie kolejne kroki) nie rozszerza uprawnień; rollback przywraca stan sprzed migracji', async () => {
   await store.setSetting('schema', 1);
   await store.setSetting('agentPerms', { email: true, whatsapp: false, sms: true, call: true, calendar: true, maps: true, url: true, task: true, share: true });
   await store.put('memories', { content: 'wpis z wersji 0.4.0 bez źródła', category: 'ustalenia', kind: 'fakt', status: 'aktywny' });
   const r = await core.migrate();
-  assert.deepEqual([r.from, r.to], [1, core.SCHEMA]); assert.equal(r.ran.length, 2);
+  assert.deepEqual([r.from, r.to], [1, core.SCHEMA]); assert.equal(r.ran.length, core.SCHEMA - 1);
   const perms = agent.permissions();
   assert.equal(perms.whatsapp, false); // zachowane
   assert.equal(perms.note, false); // nowe = wyłączone

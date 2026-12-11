@@ -6,7 +6,7 @@
 import * as store from './store.js';
 
 export const CORE_API = '1.0';
-export const SCHEMA = 3;
+export const SCHEMA = 4;
 export const APP_VERSION = '1.0.0-rc.4';
 
 // ---------- rejestr modułów ----------
@@ -66,6 +66,15 @@ const MIGRATIONS = [
       // limity kosztów: zachowujemy dotychczasowe wartości
       const b = store.get('settings', 'budget')?.value || {};
       await store.setSetting('budget', { dailyUsd: 2, monthlyUsd: 20, totalUsd: 0, perInstanceUsd: 0, perConversationUsd: 0, warnAt: 0.8, ...b });
+    },
+  },
+  {
+    to: 4, name: '1.0.0-rc.4 → rc.5: korespondencja, agent–agent, profile skanerów, akademia, wizytówki',
+    async run() {
+      // Nowe kolekcje tworzy baza przy otwarciu (wersja 4). Istniejące dane bez zmian; uprawnienia bez zmian.
+      // Dotychczasowa pojedyncza wizytówka → pierwsza wizytówka na liście (do wielu wizytówek), nadal NIEOPUBLIKOWANA.
+      const c = store.get('settings', 'card')?.value;
+      if (c && !store.all('cards').length) await store.put('cards', { ...c, name: c.name || 'Wizytówka główna', published: false, migrated_from: 'settings.card' });
     },
   },
 ];

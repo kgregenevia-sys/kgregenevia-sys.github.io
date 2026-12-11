@@ -143,7 +143,7 @@ test('S14 przywracanie kopii (także nowe kolekcje rc.3)', async () => {
 
 test('S15 migracja danych bez rozszerzania uprawnień', async () => {
   const perms = JSON.stringify(agent.permissions()); await store.setSetting('schema', 2);
-  const r = await core.migrate(); assert.deepEqual([r.from, r.to], [2, 3]); assert.equal(JSON.stringify(agent.permissions()), perms);
+  const r = await core.migrate(); assert.deepEqual([r.from, r.to], [2, core.SCHEMA]); assert.equal(JSON.stringify(agent.permissions()), perms);
   assert.ok(store.all('reps').every((x) => x.status !== 'aktywna' || x.activated_by === 'właściciel'));
 });
 
