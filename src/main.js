@@ -1087,6 +1087,11 @@ if (Capacitor.isNativePlatform()) {
 
 boot().catch((e) => { $app.textContent = `Błąd startu: ${e.message}`; });
 
+// Wersja przeglądarkowa (PWA): instalacja na ekranie głównym i praca offline. W APK/iOS nie rejestrujemy service workera.
+if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => { /* bez PWA aplikacja działa normalnie */ }); });
+}
+
 // =====================================================================
 // v0.4.0 — mimika z treści, akcje agenta, boki twarzy, API Hub, styl, agent, wizytówka
 // =====================================================================
