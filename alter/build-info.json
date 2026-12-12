@@ -1,0 +1,8 @@
+{
+ "app": "ALTER AI",
+ "channel": "web-pwa",
+ "version": "1.0.0-rc.6",
+ "commit": "f8c930f7e780ba0d86cee71616b472d35d1ce404",
+ "built_at": "2026-12-12T00:04:57.858Z",
+ "bundle_sha256": "998fcf9503842fec41d7c7148d547197189afbae66f1f52568e1738a89a67773"
+}
