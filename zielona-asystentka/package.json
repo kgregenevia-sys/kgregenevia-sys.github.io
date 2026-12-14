@@ -1,0 +1,32 @@
+{
+  "name": "zielona-asystentka",
+  "version": "1.0.0",
+  "description": "Zielona Asystentka AI — autonomiczna asystentka AI konta @zielonamama33 (Instagram, Messenger, WhatsApp) na Cloudflare Workers",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "python3 test/mock_graph.py & wrangler dev -c test/wrangler.test.toml --port 8787 --local & sleep 8 && node test/run.mjs",
+    "bundle": "wrangler deploy --dry-run --outdir dist --minify"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  },
+  "private": true,
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Baza danych asystentki (tworzy się automatycznie)."
+      },
+      "AI": {
+        "description": "Modele AI Cloudflare (darmowy limit dzienny)."
+      },
+      "MASTER_KEY": {
+        "description": "Klucz szyfrujący klucze w bazie. Wpisz dowolny długi, losowy ciąg znaków i nigdzie go nie publikuj."
+      }
+    }
+  }
+}

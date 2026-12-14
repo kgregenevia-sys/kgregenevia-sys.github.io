@@ -1,0 +1,2 @@
+# Klucz szyfrujący klucze w bazie: dowolny długi losowy ciąg znaków
+MASTER_KEY=zmien-na-dowolny-dlugi-losowy-ciag
